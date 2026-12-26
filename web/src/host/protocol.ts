@@ -1,0 +1,514 @@
+// Generated from Rust. Run npm run generate to update.
+export type Ack = {
+  revision: number;
+  updatedAt: number;
+  words: Record<string, number>;
+};
+export type Activity = {
+  chapterTitle: string;
+  delta: number;
+  endedAt: number;
+  excerpt: string;
+  first: number;
+  label: string;
+  line?: number | null;
+  startedAt: number;
+  target?: string | null;
+  tool: string;
+};
+export type Anchor = {
+  chapter: string;
+  event?: number | null;
+  quote: string;
+  revision: number;
+  selection: Selection;
+};
+export type AssistantSearch = {
+  id: string;
+  includeNotes: boolean;
+  query: string;
+  revision: number;
+};
+export type AssistantTool = {
+  description: string;
+  name: Tool;
+  scope: string;
+};
+export type Backup = {
+  schema: number;
+  snapshot: Snapshot;
+};
+export type Batch = {
+  firstPage?: FirstPage | null;
+  id: string;
+  requestId: string;
+  revision: number;
+  session: string;
+  steps: Array<Step>;
+};
+export type Body = {
+  body: string;
+  revision: number;
+};
+export type Card = {
+  anchor?: Anchor | null;
+  category: string;
+  chapter?: string | null;
+  content: string;
+  id: string;
+  title: string;
+  updatedAt: number;
+};
+export type CardEntry = {
+  bookTitle: string;
+  card: Card;
+  chapterTitle?: string | null;
+  project: string;
+};
+export type Change = {
+  from: number;
+  inserted: string;
+  removed: string;
+};
+export type Chapter = {
+  id: string;
+  title: string;
+  words: number;
+};
+export type Client = {
+  engine: string;
+  fingerprint: string;
+  host: Transport;
+  view: string;
+};
+export type Consultation = {
+  action: Use;
+  at: number;
+  category: string;
+  chapter: string;
+  label: string;
+  line?: number | null;
+  seq: number;
+  target?: string | null;
+};
+export type Create = {
+  chapters: Array<InitialChapter>;
+  details: Details;
+  origin: Origin;
+  recording: boolean;
+};
+export type DayReport = {
+  byBook: Record<string, number>;
+  day: string;
+};
+export type Desk = {
+  excerpt: string;
+  lastAction: string;
+  materials: Record<string, string>;
+};
+export type Details = {
+  cover: string;
+  genre: string;
+  goal: number;
+  synopsis: string;
+  title: string;
+};
+export type Document = {
+  active: string;
+  cards: Array<Card>;
+  chapters: Array<Chapter>;
+  details: Details;
+  id: string;
+  origin: Origin;
+};
+export type Empty = Record<string, never>;
+export type Event = {
+  epoch: number;
+  index: number;
+  payload: Payload;
+  project: string;
+  requestId: string;
+  revision: number;
+  savedAt: number;
+  schema: number;
+  seq: number;
+  session: string;
+};
+export type Excerpt =
+  | {
+      inserted: string;
+      kind: "edit";
+      parts: number;
+      prefix: string;
+      removed: string;
+      seq: number;
+      span?: ParagraphSpan | null;
+      suffix: string;
+    }
+  | {
+      content: string;
+      kind: "reflection";
+      quote: string;
+      retrospective: boolean;
+      seq: number;
+    };
+export type Export = {
+  after: number;
+  id: string;
+  includeCards: boolean;
+  limit: number;
+  revision: number;
+};
+export type FirstPage = {
+  chapter: string;
+  details: Details;
+  recording: boolean;
+  title: string;
+};
+export type Gesture =
+  | "open"
+  | "leave"
+  | "focus"
+  | "blur"
+  | "select"
+  | "copy"
+  | "copyProse"
+  | "preview"
+  | "resumeWriting"
+  | "find"
+  | "focusMode"
+  | "normalMode"
+  | "export"
+  | "switchView"
+  | "pause"
+  | "resume";
+export type Growth = {
+  activeDays: number;
+  byBook: Record<string, number>;
+  days: Array<GrowthDay>;
+  enabled: boolean;
+  today: string;
+  total: number;
+};
+export type GrowthDate = {
+  day: string;
+};
+export type GrowthDay = {
+  day: string;
+  words: number;
+};
+export type GrowthSettings = {
+  clear: boolean;
+  enabled: boolean;
+};
+export type History = {
+  items: Array<HistoryItem>;
+  more: boolean;
+  total: number;
+};
+export type HistoryFilter =
+  | "all"
+  | "changes"
+  | "checkpoints"
+  | "edits"
+  | "cards"
+  | "flow"
+  | "writing"
+  | "thinking"
+  | "research"
+  | "assistance";
+export type HistoryItem = {
+  activity?: Activity | null;
+  chapter?: string | null;
+  description: string;
+  epoch: number;
+  kind: string;
+  revision: number;
+  savedAt: number;
+  seq: number;
+};
+export type Hit = {
+  card?: string | null;
+  chapter?: string | null;
+  excerpt: string;
+  id: string;
+  title: string;
+};
+export type Id = {
+  id: string;
+};
+export type InitialChapter = {
+  body: string;
+  title: string;
+};
+export type Input =
+  | "typing"
+  | "composition"
+  | "paste"
+  | "cut"
+  | "drop"
+  | "delete"
+  | "undo"
+  | "redo"
+  | "replace"
+  | "restore"
+  | "template"
+  | "indent"
+  | "comment"
+  | "reference"
+  | "assistant";
+export type Inspect = {
+  filter?: HistoryFilter | null;
+  id: string;
+  seq: number;
+};
+export type Margin = {
+  chapter: string;
+  from: number;
+  line: number;
+  text: string;
+  to: number;
+};
+export type Margins = {
+  notes: Array<Margin>;
+  revision: number;
+  titles: Record<string, string>;
+};
+export type Op =
+  | {
+      details: Details;
+      type: "describe";
+    }
+  | {
+      after?: string | null;
+      body: string;
+      id: string;
+      title: string;
+      type: "add";
+    }
+  | {
+      chapter: string;
+      title: string;
+      type: "rename";
+    }
+  | {
+      chapter: string;
+      index: number;
+      type: "move";
+    }
+  | {
+      chapter: string;
+      type: "remove";
+    }
+  | {
+      chapter: string;
+      type: "visit";
+    }
+  | {
+      after: Selection;
+      before: Selection;
+      changes: Array<Change>;
+      chapter: string;
+      type: "edit";
+      via: Input;
+    }
+  | {
+      card: Card;
+      type: "putCard";
+    }
+  | {
+      id: string;
+      type: "deleteCard";
+    }
+  | {
+      chapter: string;
+      label: string;
+      type: "checkpoint";
+    }
+  | {
+      action: Use;
+      category: string;
+      chapter: string;
+      label: string;
+      line?: number | null;
+      target?: string | null;
+      type: "consult";
+    }
+  | {
+      chapter: string;
+      client?: Client | null;
+      name: Gesture;
+      selection?: Selection | null;
+      type: "gesture";
+    };
+export type Origin = "original" | "imported" | "sample";
+export type Page = {
+  before?: number | null;
+  filter?: HistoryFilter | null;
+  id: string;
+  limit: number;
+};
+export type ParagraphSpan = {
+  consultations?: Array<Consultation>;
+  firstIndex: number;
+  firstRevision: number;
+  firstSeq: number;
+  inputs: Array<Input>;
+  line: number;
+  sourceLine?: number | null;
+  startedAt: number;
+  steps: number;
+  thoughts?: Array<number>;
+};
+export type Passage = {
+  chapter: string;
+  line: number;
+  text: string;
+  title: string;
+};
+export type Payload =
+  | {
+      snapshot: Snapshot;
+      type: "baseline";
+    }
+  | {
+      step: Step;
+      type: "action";
+    }
+  | {
+      type: "paused";
+    }
+  | {
+      type: "omitted";
+    }
+  | {
+      trashed: boolean;
+      type: "recycled";
+    };
+export type Project = {
+  doc: Document;
+  epoch: number;
+  recording: boolean;
+  revision: number;
+  trashed: boolean;
+  updatedAt: number;
+};
+export type Read = {
+  chapter: string;
+  id: string;
+  revision: number;
+};
+export type Replay = {
+  id: string;
+  seq: number;
+};
+export type Restore = {
+  backup: Backup;
+  details: Details;
+  recording: boolean;
+};
+export type Review = {
+  item: HistoryItem;
+  next?: number | null;
+  previous?: number | null;
+  snapshot: Snapshot;
+  step?: Step | null;
+};
+export type Rows = {
+  events: Array<Event>;
+  more: boolean;
+};
+export type SampleOptions = {
+  byParagraph?: boolean;
+  includeImports: boolean;
+  includeReflections: boolean;
+  includeResearch?: boolean;
+};
+export type Search = {
+  id?: string | null;
+  query: string;
+};
+export type Selection = {
+  anchor: number;
+  head: number;
+};
+export type Snapshot = {
+  bodies: Record<string, string>;
+  doc: Document;
+};
+export type Step = {
+  at: number;
+  op: Op;
+};
+export type Summary = {
+  cards: number;
+  chapters: number;
+  details: Details;
+  id: string;
+  lastChapter: string;
+  origin: Origin;
+  recording: boolean;
+  revision: number;
+  trashed: boolean;
+  updatedAt: number;
+  words: number;
+};
+export type Switch = {
+  enabled: boolean;
+  id: string;
+  revision: number;
+};
+export type Tool =
+  | "list_chapters"
+  | "read_chapter"
+  | "search_book"
+  | "find_materials"
+  | "propose_card"
+  | "propose_prose";
+export type TrainingPreview = {
+  consultations: number;
+  editSteps: number;
+  edits: number;
+  events: number;
+  excerpts: Array<Excerpt>;
+  reflections: number;
+};
+export type TrainingRequest = {
+  id: string;
+  options: SampleOptions;
+  revision: number;
+};
+export type Transport = "desktop" | "web";
+export type Use =
+  "browse" | "read" | "cite" | "ask" | "lookup" | "accept" | "return";
+export type Version = {
+  id: string;
+  revision: number;
+};
+export interface Methods {
+  "assistant.search": [AssistantSearch, Array<Passage>];
+  "assistant.tools": [Empty, Array<AssistantTool>];
+  "book.create": [Create, Project];
+  "book.desk": [Version, Desk];
+  "book.erase": [Version, null];
+  "book.list": [Empty, Array<Summary>];
+  "book.open": [Id, Project];
+  "book.restore": [Restore, Project];
+  "book.snapshot": [Version, Snapshot];
+  "book.trash": [Switch, Project];
+  "card.list": [Empty, Array<CardEntry>];
+  "chapter.read": [Read, Body];
+  "growth.configure": [GrowthSettings, Growth];
+  "growth.day": [GrowthDate, DayReport];
+  "growth.summary": [Empty, Growth];
+  "history.clear": [Version, Project];
+  "history.export": [Export, Rows];
+  "history.inspect": [Inspect, Review];
+  "history.list": [Page, History];
+  "history.record": [Switch, Project];
+  "history.replay": [Replay, Snapshot];
+  "library.search": [Search, Array<Hit>];
+  "manuscript.commit": [Batch, Ack];
+  "manuscript.notes": [Id, Margins];
+  "training.preview": [TrainingRequest, TrainingPreview];
+}

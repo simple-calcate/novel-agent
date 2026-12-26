@@ -1,0 +1,6 @@
+{
+  "identifier":"egret-local",
+  "description":"Receive the active conversation view from the main window",
+  "windows":["egret"],
+  "permissions":["core:event:allow-listen","core:event:allow-unlisten"]
+}

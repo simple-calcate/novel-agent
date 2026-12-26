@@ -1,0 +1,140 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+#![forbid(unsafe_code)]
+mod companion;
+use serde_json::Value;
+use std::{
+    env,
+    path::PathBuf,
+    sync::{Arc, Mutex},
+};
+use tauri::{Manager, State, WebviewWindow};
+use yanzhou_engine::{
+    Fault, Host, Result,
+    output::{ExportFile, atomic_file},
+};
+
+struct Studio(Arc<Mutex<Host>>);
+#[tauri::command]
+async fn assistant_chat(
+    window: WebviewWindow,
+    request: yanzhou_assistant::Chat,
+) -> Result<yanzhou_assistant::Message> {
+    companion::editor(&window)?;
+    yanzhou_assistant::chat(request)
+        .await
+        .map_err(Fault::invalid)
+}
+#[tauri::command]
+fn assistant_cancel(window: WebviewWindow, id: String) -> Result<()> {
+    companion::editor(&window)?;
+    yanzhou_assistant::cancel(&id);
+    Ok(())
+}
+
+#[tauri::command]
+async fn dispatch(
+    window: WebviewWindow,
+    state: State<'_, Studio>,
+    method: String,
+    params: Value,
+) -> Result<Value> {
+    companion::editor(&window)?;
+    let shared = state.0.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut state = shared
+            .lock()
+            .map_err(|_| Fault::new("internal", "引擎已停止，请重新启动。"))?;
+        state.call(&method, params)
+    })
+    .await
+    .map_err(|_| Fault::new("internal", "无法完成本次请求。"))?
+}
+
+/// Destinations come exclusively from the native save dialog. The UI cannot pass
+/// absolute paths to filesystem operations.
+async fn choose(name: String, ext: &str) -> Result<Option<PathBuf>> {
+    if name.contains(['/', '\\', '\0']) || !name.ends_with(&format!(".{ext}")) {
+        return Err(Fault::invalid("导出文件名无效。"));
+    }
+    let selected = rfd::AsyncFileDialog::new()
+        .set_title("导出到本机")
+        .set_file_name(name)
+        .add_filter(ext.to_uppercase(), &[ext])
+        .save_file()
+        .await;
+    let Some(file) = selected else {
+        return Ok(None);
+    };
+    let path = file.path();
+    if !path
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|s| s.eq_ignore_ascii_case(ext))
+    {
+        return Err(Fault::invalid(format!("请保留 .{ext} 文件扩展名。")));
+    }
+    Ok(Some(path.to_path_buf()))
+}
+#[tauri::command]
+async fn save_text(window: WebviewWindow, name: String, content: String) -> Result<bool> {
+    companion::editor(&window)?;
+    let ext = ["txt", "json"]
+        .into_iter()
+        .find(|x| name.ends_with(&format!(".{x}")))
+        .ok_or_else(|| Fault::invalid("导出文件名无效。"))?;
+    let Some(path) = choose(name, ext).await? else {
+        return Ok(false);
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        atomic_file(&path, |w| Ok(w.write_all(content.as_bytes())?))
+    })
+    .await
+    .map_err(|_| Fault::new("io", "文件写入失败。"))??;
+    Ok(true)
+}
+#[tauri::command]
+async fn save_export(
+    window: WebviewWindow,
+    state: State<'_, Studio>,
+    name: String,
+    request: ExportFile,
+) -> Result<bool> {
+    companion::editor(&window)?;
+    let Some(path) = choose(name, request.extension()).await? else {
+        return Ok(false);
+    };
+    let shared = state.0.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut state = shared
+            .lock()
+            .map_err(|_| Fault::new("internal", "引擎已停止，请重新启动。"))?;
+        let engine = state.engine()?;
+        atomic_file(&path, |writer| engine.write_export(request, writer))
+    })
+    .await
+    .map_err(|_| Fault::new("io", "作品导出失败。"))??;
+    Ok(true)
+}
+
+fn main() {
+    tauri::Builder::default()
+        .setup(|app| {
+            let home = match env::var_os("YANZHOU_HOME") {
+                Some(path) => PathBuf::from(path),
+                None => app.path().app_data_dir()?,
+            };
+            app.manage(Studio(Arc::new(Mutex::new(Host::new(home)))));
+            Ok(())
+        })
+        .on_window_event(companion::cleanup)
+        .invoke_handler(tauri::generate_handler![
+            companion::companion_control,
+            dispatch,
+            save_text,
+            save_export,
+            assistant_chat,
+            assistant_cancel
+        ])
+        .run(tauri::generate_context!())
+        .expect("无法启动砚舟窗口");
+}

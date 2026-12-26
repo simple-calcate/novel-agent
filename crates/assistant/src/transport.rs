@@ -1,0 +1,299 @@
+use super::{AssistantTool, Tool, catalog};
+use reqwest::{Client, Url, redirect::Policy};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    net::IpAddr,
+    sync::{Mutex, OnceLock},
+    time::Duration,
+};
+use tokio::sync::oneshot;
+
+type Failure = &'static str;
+const LIMIT: usize = 512 * 1024;
+const INVALID: Failure = "模型返回的数据不符合对话格式，请检查模型名称和接口地址。";
+const LARGE: Failure = "这轮对话太长，请缩短选文或开始新对话。";
+const STOP: Failure = "本次请求已停止。";
+static ACTIVE: Mutex<BTreeMap<String, oneshot::Sender<()>>> = Mutex::new(BTreeMap::new());
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct Chat {
+    request_id: String,
+    endpoint: String,
+    model: String,
+    key: String,
+    tools: Vec<Tool>,
+    messages: Vec<Message>,
+}
+#[derive(Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+enum Role {
+    System,
+    Assistant,
+    User,
+    Tool,
+}
+#[derive(Deserialize, Serialize)]
+pub struct Message {
+    role: Role,
+    content: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tool_call_id: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "nullable_calls",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    tool_calls: Vec<Call>,
+}
+fn nullable_calls<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Call>, D::Error> {
+    Ok(Option::<Vec<Call>>::deserialize(d)?.unwrap_or_default())
+}
+#[derive(Deserialize, Serialize)]
+struct Call {
+    id: String,
+    #[serde(rename = "type")]
+    kind: String,
+    function: Function,
+}
+#[derive(Deserialize, Serialize)]
+struct Function {
+    name: Tool,
+    arguments: String,
+}
+#[derive(Deserialize)]
+struct Response {
+    choices: Vec<Choice>,
+}
+#[derive(Deserialize)]
+struct Choice {
+    message: Message,
+}
+
+fn schema(tool: AssistantTool) -> Value {
+    use Tool::*;
+    let text = json!({"type":"string"});
+    let position = json!({"type":"integer","minimum":0});
+    let category = json!({"type":"string","enum":["outline","person","time","world","idea"]});
+    let (props, required) = match tool.name {
+        ListChapters => (json!({"offset":position}), json!([])),
+        ReadChapter => (json!({"chapter":text,"offset":position}), json!([])),
+        SearchBook => (json!({"query":text}), json!(["query"])),
+        FindMaterials => (json!({"query":text,"category":category}), json!([])),
+        ProposeCard => (
+            json!({"category":category,"title":text,"content":text,"id":text}),
+            json!(["category", "title", "content"]),
+        ),
+        ProposeProse => (json!({"content":text}), json!(["content"])),
+    };
+    json!({"type":"function","function":{"name":tool.name,"description":tool.description,
+        "parameters":{"type":"object","properties":props,"additionalProperties":false,"required":required}}})
+}
+
+fn url(endpoint: &str) -> Result<Url, Failure> {
+    let invalid = "请使用 HTTPS 接口或本机 HTTP 地址，地址不能含密钥、参数或片段。";
+    let mut url = Url::parse(endpoint.trim()).map_err(|_| invalid)?;
+    let host = url.host_str().ok_or(invalid)?;
+    let local = host == "localhost"
+        || host
+            .trim_matches(['[', ']'])
+            .parse::<IpAddr>()
+            .is_ok_and(|a| a.is_loopback());
+    if !(url.scheme() == "https" || local && url.scheme() == "http")
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return Err(invalid);
+    }
+    let base = url.path().trim_end_matches('/');
+    let path = if base.ends_with("/chat/completions") {
+        base.to_owned()
+    } else {
+        format!("{base}/chat/completions")
+    };
+    url.set_path(&path);
+    Ok(url)
+}
+
+// Client construction and all network I/O happen outside the writer mutex.
+fn client() -> Result<&'static Client, Failure> {
+    static CLIENT: OnceLock<Result<Client, Failure>> = OnceLock::new();
+    CLIENT
+        .get_or_init(|| {
+            Client::builder()
+                .no_proxy()
+                .redirect(Policy::none())
+                .connect_timeout(Duration::from_secs(12))
+                .timeout(Duration::from_secs(100))
+                .build()
+                .map_err(|_| "无法初始化模型连接。")
+        })
+        .as_ref()
+        .map_err(|e| *e)
+}
+async fn deliver(req: Chat) -> Result<Message, Failure> {
+    let endpoint = url(&req.endpoint)?;
+    if req.model.trim().is_empty()
+        || req.model.len() > 256
+        || req.key.len() > 8192
+        || req.key.chars().any(char::is_control)
+    {
+        return Err("请检查模型名称与密钥。");
+    }
+    if req.messages.is_empty() || req.messages.len() > 72 {
+        return Err(LARGE);
+    }
+    let mut payload = json!({"model":req.model.trim(),"messages":req.messages,"stream":false});
+    let tools: Vec<_> = catalog()
+        .into_iter()
+        .filter(|t| req.tools.contains(&t.name))
+        .map(schema)
+        .collect();
+    if !tools.is_empty() {
+        payload["tools"] = Value::Array(tools)
+    }
+    let data = serde_json::to_vec(&payload).map_err(|_| LARGE)?;
+    if data.len() > LIMIT {
+        return Err(LARGE);
+    }
+    let mut request = client()?
+        .post(endpoint)
+        .header("Content-Type", "application/json")
+        .body(data);
+    if !req.key.trim().is_empty() {
+        request = request.bearer_auth(req.key.trim())
+    }
+    let mut reply = request.send().await.map_err(|e| {
+        if e.is_timeout() {
+            "模型响应超时，已停止等待。"
+        } else {
+            "无法连接模型，请确认服务已启动并检查地址。"
+        }
+    })?;
+    if !reply.status().is_success() {
+        return Err(match reply.status().as_u16() {
+            301..=399 => "模型地址发生跳转，已停止。请直接填写最终地址。",
+            401 | 403 => "模型服务未授权。请检查本次会话的密钥。",
+            404 => "模型或接口不存在。请检查模型名称和接口地址。",
+            429 => "模型服务繁忙或额度不足，请稍后再试。",
+            400 | 422 if !req.tools.is_empty() => {
+                "请求被模型拒绝。检查模型名称，或在助手设置中关闭工具调用后重试。"
+            }
+            _ => "模型服务未完成请求，请检查服务设置后重试。",
+        });
+    }
+    if reply.content_length().is_some_and(|n| n > LIMIT as u64) {
+        return Err(LARGE);
+    }
+    let mut bytes = Vec::new();
+    while let Some(part) = reply.chunk().await.map_err(|_| "模型回复中断，请重试。")? {
+        if bytes.len() + part.len() > LIMIT {
+            return Err(LARGE);
+        }
+        bytes.extend_from_slice(&part);
+    }
+    decode(&bytes, &req.tools)
+}
+fn decode(bytes: &[u8], allowed: &[Tool]) -> Result<Message, Failure> {
+    let response: Response = serde_json::from_slice(bytes).map_err(|_| INVALID)?;
+    let message = response.choices.into_iter().next().ok_or(INVALID)?.message;
+    if message.role != Role::Assistant
+        || message.tool_call_id.is_some()
+        || message.tool_calls.len() > 6
+        || (message.tool_calls.is_empty()
+            && message
+                .content
+                .as_deref()
+                .is_none_or(|s| s.trim().is_empty()))
+    {
+        return Err(INVALID);
+    }
+    let mut ids = BTreeSet::new();
+    for call in &message.tool_calls {
+        if call.kind != "function"
+            || call.id.is_empty()
+            || call.id.len() > 192
+            || !ids.insert(&call.id)
+            || !allowed.contains(&call.function.name)
+            || call.function.arguments.len() > 64000
+        {
+            return Err("模型申请了本轮未开放的工具或参数不合规，请检查授权范围。");
+        }
+    }
+    Ok(message)
+}
+
+struct Pending(String);
+impl Drop for Pending {
+    fn drop(&mut self) {
+        if let Ok(mut active) = ACTIVE.lock() {
+            active.remove(&self.0);
+        }
+    }
+}
+pub fn cancel(id: &str) {
+    if let Ok(mut active) = ACTIVE.lock()
+        && let Some(sender) = active.remove(id)
+    {
+        let _ = sender.send(());
+    }
+}
+pub async fn chat(req: Chat) -> Result<Message, Failure> {
+    let (send, stop) = oneshot::channel();
+    {
+        let mut active = ACTIVE.lock().map_err(|_| STOP)?;
+        if req.request_id.len() > 80
+            || req.request_id.len() < 12
+            || active.len() >= 4
+            || active.contains_key(&req.request_id)
+        {
+            return Err("已有请求正在处理，请稍后再试。");
+        }
+        active.insert(req.request_id.clone(), send);
+    }
+    let _pending = Pending(req.request_id.clone());
+    tokio::select! { biased; _=stop=>Err(STOP), result=deliver(req)=>result }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn endpoint_boundary() {
+        for addr in [
+            "http://example.org",
+            "https://user:pass@host",
+            "http://127.0.0.1.invalid",
+            "file:///tmp/model",
+            "https://example.org/v1?token=bad",
+            "https://example.org/#foo",
+        ] {
+            assert!(url(addr).is_err(), "{addr}");
+        }
+        assert_eq!(
+            url("http://[::1]:8123/v1/").unwrap().as_str(),
+            "http://[::1]:8123/v1/chat/completions"
+        );
+        assert_eq!(
+            url("https://example.org/v1/chat/completions/")
+                .unwrap()
+                .path(),
+            "/v1/chat/completions"
+        );
+    }
+    #[test]
+    fn only_declared_calls_are_accepted() {
+        let response = json!({"choices":[{"message":{"role":"assistant","content":null,"tool_calls":[{"type":"function","id":"1","function":{"name":"read_chapter","arguments":"{}"}}]}}]});
+        let raw = serde_json::to_vec(&response).unwrap();
+        assert!(decode(&raw, &[Tool::ReadChapter]).is_ok());
+        assert!(decode(&raw, &[Tool::ProposeCard]).is_err());
+        assert!(decode(b"{}", &[]).is_err());
+        let plain =
+            br#"{"choices":[{"message":{"role":"assistant","content":"ok","tool_calls":null}}]}"#;
+        assert_eq!(decode(plain, &[]).unwrap().content.as_deref(), Some("ok"));
+    }
+}

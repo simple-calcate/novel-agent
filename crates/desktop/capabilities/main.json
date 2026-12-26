@@ -1,0 +1,6 @@
+{
+  "identifier":"main-local",
+  "description":"Local editor close protection and event listeners",
+  "windows":["main"],
+  "permissions":["core:event:allow-listen","core:event:allow-unlisten","core:window:allow-destroy"]
+}

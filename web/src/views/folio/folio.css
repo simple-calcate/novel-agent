@@ -1,0 +1,139 @@
+.folio-home,
+.folio-paper {
+  background: var(--surface);
+  height: 100%;
+}
+.folio-home {
+  overflow: auto;
+}
+.folio-header {
+  min-height: 64px;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 0 clamp(18px, 5.4vw, 90px);
+  border-bottom: 1px solid var(--line);
+}
+.folio-header .search-control {
+  margin-right: 8px;
+}
+.folio-name {
+  color: var(--muted);
+  font: 16px var(--serif);
+  border-left: 1px solid var(--edge);
+  padding-left: 16px;
+  margin-left: 5px;
+}
+.folio-main {
+  max-width: 965px;
+  padding: 0 32px 70px;
+  margin: 0 auto;
+}
+.folio-main > nav {
+  display: flex;
+  align-items: center;
+  gap: 32px;
+  padding: 40px 0 8px;
+}
+.folio-main > nav button {
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--muted);
+  height: 40px;
+  border-radius: 0;
+  border-bottom: 2px solid transparent;
+}
+.folio-main > nav button[aria-current="page"] {
+  color: var(--green);
+  border-color: var(--green);
+}
+.folio-main .library-heading {
+  margin-top: 21px;
+}
+.folio-main .section-title {
+  font-family: var(--serif);
+}
+.folio-main .book-row {
+  padding: 18px 4px;
+}
+.folio-paper {
+  --measure: 680px;
+}
+.folio-paper .text-surface {
+  --title-top: clamp(28px, 6vh, 80px);
+  --title-bottom: 20px;
+}
+.folio-paper .chapter-heading {
+  text-align: center;
+}
+.folio-paper .chapter-heading:after {
+  display: none;
+}
+.folio-paper .chapter-heading button {
+  position: relative;
+  max-width: calc(100% - 38px);
+}
+.folio-paper .chapter-heading svg {
+  position: absolute;
+  right: -30px;
+}
+.folio-paper .writer-status {
+  border: 0;
+}
+.folio-paper .folio-header {
+  background: transparent;
+  border: none;
+}
+.folio-chapters {
+  max-width: 45vw;
+}
+.folio-bar {
+  display: flex;
+  align-self: center;
+  justify-content: center;
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
+  background: var(--surface);
+  z-index: 3;
+  gap: 7px;
+  padding: 6px 10px;
+  border-radius: 16px;
+}
+@media (max-width: 520px) {
+  .folio-header {
+    padding: 0 12px;
+    gap: 4px;
+  }
+  .folio-main {
+    padding: 0 20px 50px;
+  }
+  .folio-main > nav {
+    padding-top: 20px;
+    gap: 22px;
+  }
+  .folio-name {
+    font-size: 13px;
+    padding-left: 8px;
+  }
+  .folio-bar {
+    gap: 1px;
+    padding: 5px;
+  }
+  .folio-bar .divider {
+    margin: 0 3px;
+  }
+  .folio-header .brand strong {
+    display: none;
+  }
+  .folio-chapters {
+    max-width: 32vw;
+  }
+}
+[data-interface="folio"] .toast {
+  bottom: auto;
+  top: 74px;
+  pointer-events: none;
+}
+[data-interface="folio"] .toast button {
+  pointer-events: auto;
+}

@@ -1,0 +1,25 @@
+{
+  "manifest": {
+    "id": "ext.foreshadow",
+    "name": "伏笔与回收",
+    "version": "1.0.0",
+    "api": 1,
+    "requires": { "cards": "^1", "templates": "^1" },
+    "capabilities": ["cards.contribute", "snippets.contribute"]
+  },
+  "contributions": {
+    "cards": [
+      {
+        "id": "clue",
+        "label": "伏笔",
+        "prompt": "读者最初会怎样理解这条线索？在哪一章揭示另一层含义？"
+      }
+    ],
+    "snippets": [
+      {
+        "title": "伏笔提纲",
+        "body": "// 线索出现的场景：\n// 读者可能的误解：\n// 再次出现的细节：\n// 真相揭晓："
+      }
+    ]
+  }
+}

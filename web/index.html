@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#f7f7f3" />
+    <link rel="icon" href="/mark.svg" type="image/svg+xml" />
+    <link
+      rel="preload"
+      href="/fonts/brush.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <title>砚舟</title>
+    <style>
+      body {
+        margin: 0;
+      }
+      #boot-screen {
+        position: fixed;
+        inset: 0;
+        display: grid;
+        place-content: center;
+        justify-items: center;
+        gap: 15px;
+        background: #faf9f5;
+        color: #23584f;
+        font-family: system-ui, sans-serif;
+        z-index: 100;
+        transition:
+          opacity 0.32s ease,
+          visibility 0.32s;
+      }
+      #boot-screen img {
+        display: block;
+        border-radius: 16px;
+      }
+      #boot-screen strong {
+        font: 600 28px serif;
+        letter-spacing: 5px;
+        padding-left: 5px;
+      }
+      #boot-screen span {
+        font-size: 13px;
+        color: #65756a;
+        letter-spacing: 1px;
+      }
+      #boot-screen.ready {
+        opacity: 0;
+        pointer-events: none;
+        visibility: hidden;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #boot-screen {
+          transition: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="boot-screen" role="status">
+      <img src="/mark.svg" width="54" height="54" alt="" /><strong>砚舟</strong
+      ><span>正在检查写作模块…</span>
+    </div>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

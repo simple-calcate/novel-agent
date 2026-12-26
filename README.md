@@ -1,82 +1,115 @@
-# 墨枢 Novel Agent
+# 砚舟
 
-本地优先、插件化的跨平台网文写作 Agent。
+给中文长篇作者的本地写作软件。打开时光标在上次落笔处，随手记下的思路跟着原段走。通读和交稿时，只看故事。
 
-**从这里读：** [docs/wiki/README.md](docs/wiki/README.md)（产品、架构、开发、术语、未做）。契约在 [docs/interfaces.md](docs/interfaces.md)，分层禁区在 [docs/architecture/layers.md](docs/architecture/layers.md)。实现以代码为准。
+![两部近作，左页是书名和简介，右页可以续写、查资料和回看](docs/images/library.png)
 
-## 架构
+## 开始写
 
-内核 + 扩展（参考 DeepSeek harness 思想，见 [ADR 0007](docs/architecture/adr/0007-kernel-extensions.md)）。
+在本项目中启动已构建的 Linux x86_64 桌面版。
 
-**分层职责**：[docs/architecture/layers.md](docs/architecture/layers.md)  
-**各层接口**：[docs/interfaces.md](docs/interfaces.md)
-
-```
-apps/client/          Tauri 2 + React 桌面/Android 客户端
-crates/kernel/        最小内核：Provider/Tool/事件总线 + 预算硬约束的 Agent 循环
-crates/extensions/    内置扩展集 + Workspace 应用层（作品库编排、队列入口）
-crates/domain/        领域模型（Project、Chapter、Revision、Event、Job、Story）
-crates/storage/       SQLite 持久化、迁移、单写者仓库
-crates/automation/    信号检测、工作流匹配、持久化操作队列
-crates/story-model/   正史模型、故事图、快照、连续性验证
-crates/context-engine/ ACP 风格上下文压缩与装配
-crates/context-hints/ 实时上下文浮带匹配引擎
-crates/feedback-memory/ 人类纠正候选与偏好规则（拒绝续写后写入，下次续写带进提示）
-crates/plugin-host/   插件清单、权限评估、运行时
-packages/event-schema/ 版本化事件 schema
-packages/plugin-sdk/   插件 SDK 与清单 JSON Schema
-packages/plugin-compile/ 把 AssemblyScript guest 编成 WASM
-packages/workflow-builder/ 工作流定义与模板
-plugins/              内置插件清单
-docs/architecture/adr/ 架构决策记录
+```sh
+./target/release/yanzhou
 ```
 
-内核只做四件事：组装模型请求、按预算消费输出流、分发工具调用、派发领域
-事件。其余一切（DeepSeek/OpenAI 兼容提供方、工作流引擎、队列执行、上下文
-浮带、插件宿主）都是注册进内核的扩展，同名注册即可覆盖内置实现。
-作品库是独立的仓储/IPC 接口（`Project` → `Book` → 可选 `Volume` → `Chapter` → 可选 `Scene`），UI 经
-`libraryApi` 创建与切换，不走工具表。
+初次启动会打开[一张空白稿纸](docs/images/opening.png)。直接输入，书名和章名可以以后再改。只看一眼就关掉，不会留下空书。
 
-```rust
-let kernel = Kernel::builder()
-    .service(Arc::new(StorageHandle::open(database)?))
-    .extension(BuiltinsExtension)?             // 或逐个挑选内置扩展
-    .build()?;
-let workspace = Workspace::new(&kernel);
+再次打开默认回到上次读写的非示例作品。点左上角「书房」可在两部近作之间切换，展开「全部作品」能找到旧作和三本示例。左页可编辑书名和简介。没写简介时，会尝试展示当前章末尾的正文。右页始终把「写正文」放在第一位，下方列出本书的大纲、人物、时间线和创作轨迹。喜欢先看书房，可以在「设置 → 写作偏好」关闭「启动时接着写」。
+
+## 一边写，一边想
+
+![随文写下人物、大纲与时间线](docs/images/writing.png)
+
+1. 先写「码头上的钟停在五点十七分」，在段尾按 **Enter**，下一段自动是思路。用左侧一条细线和墨绿色区分，无需手敲前缀。
+2. 写「先别让她拆信」。按 **Enter** 可以继续想，写「@林芷：在外地修钟，听得出秒针漏走的那一拍」。
+3. 按 **Shift + Enter** 写下一段正文。若当前思路还是空的，原地切回正文。段中按回车可拆开原句，后半句保留原来类型。
+4. 想一口气写正文，在「设置 → 写作偏好 → 回车换段」选「接着写」。用 **Ctrl + J** 在本段下补思路，点底栏「正文／思路」或按 **Ctrl + /** 转换现有段落。
+
+在「设置 → 快捷键」点要修改的键位，直接按新组合。退格清除，Esc 取消，冲突时会提示正在使用它的功能。
+
+| 想做的事 | 默认按键 |
+| --- | --- |
+| 引用人物、大纲、世界观、时间线、素材与模板 | Alt + 1、2、3、4、5 |
+| 看素材、看轨迹、回到查阅前的落笔处 | Alt + M、Alt + H、Alt + ← |
+| 找小鹭讨论 | Alt + A |
+| 通读纯正文、专注写作、退出 | Ctrl + Shift + P、Ctrl + Shift + F、Esc |
+| 写下一章、自定新章标题、另取空白稿纸 | Ctrl + Enter、Ctrl + Alt + N、Ctrl + Shift + N |
+| 搜索书房、查找与替换本章、切换目录 | Ctrl + K、Ctrl + F、Alt + C |
+| 立即保存 | Ctrl + S |
+
+- **在原段旁补充设定**　选中正文里的「林芷」，按 Alt + 1，在下方直接补「@林芷：…」。原句不动。也可以在思路中用 `#` 记大纲，`&` 记设定，`~` 记时间线，`+` 调出素材和模板。带名字的思路用冒号隔开名字和说明。
+- **随手查阅**　输入标识或用快捷键[查找候选](docs/images/lookup.png)。Tab 接受第一项，用方向键选中后也可按回车。光标停在带虚线的名字上看资料，Ctrl 点击看出处。侧栏会自动汇总[随文思路](docs/images/notes.png)和[故事时间线](docs/images/events.png)。时间线按章节和段落排列。
+- **选词查出处**　选中「林芷」按 Alt + M，[素材搜索](docs/images/keyboard.png)会带入选词。也可以直接输入关键词。此时按 Alt + 1 到 4 筛选人物、大纲、世界观、时间线，Alt + 5 查看全部。用 ↑↓ 选中，Enter 查看，Esc 收起。跳到注释后按 Alt + ← 回原句继续写，选区也会还原。这些按键跟随个人设置。
+- **通读**　在纯正文上双击想改的句子，回到原稿相应位置。普通编辑模式下复制会带上选中的思路文字。交稿请用通读页的「复制本章」或导出正文。
+- **换界面**　可在山水书房和素笺之间直接切换，保留笔下的文字、选区和撤销历史。同一作品内缓存最近六章的编辑状态，合计最多一百万个 UTF-16 代码单元。离开作品或重启会清空撤销历史。
+
+## 回到那次创作
+
+[创作轨迹](docs/images/flow.png)把同一段的连续输入合并。写完一段去查「渡口重逢」，随后回到原句，会看到「写正文」「查阅大纲 · 渡口重逢」「回到落笔处」。点开一条能[查看当时的原稿](docs/images/replay.png)，定位原段或另存为新章。需要逐次校对时再选「原始编辑差异」。
+
+[成长记录](docs/images/growth.png)显示今日、近七天、累计手写字数和写作天数。点日历能按日期看各部作品。按本地日期累计输入的非空白正文字符，含标点，删除不倒扣。思路、粘贴、模板、助手直接插入和示例不计入。手动逐字重写会再次累计。可独立暂停或清除统计。
+
+## 小鹭写作助手
+
+[小鹭](docs/images/assistant.png)停在应用窗口里，能拖动。专注和通读时会收起。选中正文点击「问小鹭」，或在大纲、人物等页开始讨论。入口只预填问题，可以先改再发。
+
+写到一半想留下建议，点「写在段下」即可把大纲、人物或设定放进[原段下的思路](docs/images/adopted.png)里，原句和选区不变。普通答复也可用「使用这段文字 → 随文思路」，改好再落笔。直接采纳的内容在轨迹里标明来自助手，整次操作可以一次撤销。
+
+在桌面版，点对话顶栏的图钉，把[小鹭放到桌面](docs/images/desktop-pet.png)。主窗口最小化后也可以继续问。点「回稿纸查看建议」就能回到对应草稿，改了一半的内容也会保留。退出砚舟时桌宠一起关闭。
+
+在「设置 → 写作助手」填写兼容 Chat Completions 的服务地址、模型名及所需的密钥。本地服务可用回环 HTTP 地址，远程服务需 HTTPS。没有内置模型。密钥只在当前窗口内存里使用，重开后需重新填写。模型不支持工具时可关闭「工具调用」。
+
+默认只发送对话。分享选文、允许查阅素材、读章节和包含随文思路都可单独控制。更改范围后，之前的对话不会再随问题发送。服务方可以看到发给它的内容。草稿由你确认后才写入。详见[接入方式、权限和写入规则](docs/assistant.md)。
+
+## 交稿和备份
+
+从写作页右上角「更多写作选项」进入「导出」。重要稿件请在其他位置另做备份。
+
+| 文件 | 保留的内容 |
+| --- | --- |
+| TXT、Markdown | 书名、章名和正文，自动排除随文思路 |
+| JSON 作品备份 | 原稿、思路和素材。重新导入时另存为新作 |
+| JSONL 创作轨迹 | 按段和工具整理的活动。默认排除思路、查阅、助手活动和摘录 |
+| JSONL 原始编辑记录 | 回放和 `yz-data` 的输入。含起始稿、增量修改与操作，默认隐去当时属于思路和素材的内容 |
+| JSONL 训练候选 | 在本机[预览](docs/images/training.png)同一段的合并改稿，也可选逐次编辑。附带思路、查阅资料名称和位置都需主动选择。无法用于恢复整部作品 |
+
+原创新稿默认记录轨迹，可在写作偏好中关闭。已有作品在底栏单独暂停。示例与导入稿默认关闭。**旧稿和已删除的文字仍可能在记录里。** 本地书房和导出文件均为明文。见[数据边界与离线工具](docs/data.md)。
+
+## 数据位置
+
+桌面版 Linux 默认位于 `$XDG_DATA_HOME/studio.yanzhou.writer`，未设置时为 `~/.local/share/studio.yanzhou.writer`。网页开发版默认使用项目内的 `.local/web`，与桌面版分开。启动前可用 `YANZHOU_HOME` 指定书房目录。数据库名为 `studio.sqlite3`。完整备份书房时先退出所有使用它的进程，再复制整个目录。
+
+编辑过程中，WebView 或浏览器会在本机暂存待确认的操作，确认后清除。若出现保存冲突，请先导出当前章草稿和未同步操作。不要同时在多个窗口修改同一部作品。
+
+**升级前**请退出使用同一书房的所有窗口，复制整个书房目录留底。首次打开旧书房会在事务中升级到数据库版本 3，从仍有记录的部分整理旧轨迹和每日字数。旧程序无法读取新版本数据库。
+
+## 从源码运行
+
+需要 Rust 1.91 或以上版本、兼容 Vite 8 的 Node.js 和 npm。建议 Node.js 22.12+。桌面端还需要 Tauri 的系统依赖，Linux 使用 GTK 3、WebKitGTK 4.1、图形会话和文件选择器。
+
+```sh
+npm ci
+npm run desktop
 ```
 
-## 开发
+| 命令 | 用途 |
+| --- | --- |
+| `npm run dev` | 同时运行 Rust 本地服务与前端开发服务器 |
+| `npm run build && npm run serve` | 本机网页，默认 http://127.0.0.1:4318 |
+| `npm run package` | 构建桌面可执行文件，资源嵌入二进制 |
+| `npm run package:linux` | 打包本机架构的桌面程序、离线工具、扩展示例与[简明用法](docs/linux.md)，输出到 `target/release/` |
+| `cargo build --release --locked -p yanzhou-engine --bin yz-data` | 构建离线数据工具 |
+| `npm run check` | 检查接口生成结果、类型、构建、格式、单元测试、Rust 工作区测试和 Clippy |
+| `npx playwright install chromium` 然后 `npm run test:e2e` | 在隔离临时书房中测试真实操作 |
+| `npm run test:native` | Linux 桌面构建后，在具备 WebKitWebDriver 的测试显示器上测试原生进程 |
+| `YANZHOU_TEST_FLOAT=1 YANZHOU_TEST_CLIPBOARD=1 npm run test:native` | 在独立 Linux 测试桌面上额外验证两个窗口、最小化、退出和系统剪贴板，会改动该桌面的剪贴板 |
+| `npm run bench:ui -- 5000` | 用 Chromium 与临时书房测试 5,000 章的启动、目录和连续输入，读回保存结果 |
 
-```bash
-# 安装依赖
-npm install -g pnpm
-pnpm install
+## 继续开发
 
-# Rust 编译检查
-cargo check --workspace
+- [模块、接口和整套界面替换](docs/architecture.md)
+- [从写作轨迹得到可审核的训练候选数据](docs/data.md)
+- [界面插画、字体与生成提示词](docs/artwork.md)
+- [可直接试用的 JSON 扩展](examples/extensions/foreshadow.json) 与 [可运行的 Rust 模块](crates/engine/examples/reading_time.rs)
 
-# 前端开发
-pnpm --filter @novel-agent/client dev
-
-# Tauri 桌面
-cd apps/client && pnpm tauri dev
-```
-
-## 核心设计
-
-- **内核 + 扩展**：内核极小且稳定（无 HTTP / SQLite 依赖），预算（时间/token）在内核硬约束；业务全部在扩展层，可覆盖、可增删。
-- **Revision + OperationLog + Outbox**：每章单调版本号，单写者事务，写路径同时入 outbox；本机可写成 JSONL，同步传输仍是后续阶段。
-- **参数化信号**：`editor.idle`、`paragraph.created`、`chapter.created` 等携带完整上下文。
-- **持久化队列状态机**：原子领取 + 指数退避重试 + 死信 + 崩溃后陈旧任务回收。
-- **正史模型（非 UI 主路径）**：库内仍有启发式抽取与连续性检查，界面不用。写作主路径是作者预先写入人物 / 设定 / 伏笔，再按当前段落匹配。
-- **预先结构**：人物、设定、伏笔由作者写入，编辑器按当前段落匹配并显示在上方预选条。
-- **写作协议**：思考是写给自己看的便签，正文是写给读者看的小说。空行 `Tab` 切到思考，思考里 `@` 点人物/伏笔。约定见 [docs/writing-protocol.md](docs/writing-protocol.md)，完整样章见 [docs/examples/fog-harbor.md](docs/examples/fog-harbor.md)；软件里点「打开示例章节」可装进作品库。
-- **章内场次**：当前章可列大纲场，删场不删正文。
-- **上下文浮带**：写作时按当前段落匹配预先结构，本地规则没命中再做词汇检索；可钉住或忽略。
-- **密钥分离**：模型 API Key 走系统密钥链（或本机 0600 文件），不进 SQLite。
-- **分层插件**：声明式工作流 → 可信 Rust 操作 → 桌面 WASM 沙箱插件。
-
-## 许可
-
-宿主（应用、内核、仓储、编辑器、匹配）为**专有许可**，见 [LICENSE](LICENSE)。
-写插件用的接口是 **MIT**：`packages/plugin-sdk`、`packages/event-schema`、`packages/workflow-builder`、`packages/plugin-compile`。说明见 [许可](docs/wiki/licensing.md) 与 [ADR 0012](docs/architecture/adr/0012-host-proprietary-plugin-mit.md)。作者保证见 [trust.md](docs/wiki/trust.md)。
+界面截图来自临时书房，使用演示稿件、字数和本机模拟模型。软件没有训练或捆绑大语言模型。桌面构建在本机 Linux 环境验证，其他平台尚未验证。

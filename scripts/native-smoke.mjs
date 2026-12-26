@@ -1,0 +1,516 @@
+// Linux integration smoke test. Uses the installed WebKitGTK WebDriver, on a test display.
+import { createServer as mockServer } from "node:http";
+import { spawn } from "node:child_process";
+import {
+  mkdtemp,
+  writeFile,
+  rm,
+  access,
+  mkdir,
+  readFile,
+  readlink,
+  realpath,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { resolve, join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { createServer } from "node:net";
+import { once } from "node:events";
+import assert from "node:assert/strict";
+
+const binary = resolve(process.env.YANZHOU_BINARY || "target/release/yanzhou");
+await access(binary);
+const base = await mkdtemp(join(tmpdir(), "yanzhou-desktop-"));
+const port = await new Promise((ok, fail) => {
+  const server = createServer();
+  server.once("error", fail).listen(0, "127.0.0.1", () => {
+    const p = server.address().port;
+    server.close(() => ok(p));
+  });
+});
+const output = process.env.YANZHOU_SHOTS;
+if (output) await mkdir(output, { recursive: true });
+const driver = spawn("WebKitWebDriver", ["--port=" + port], {
+  stdio: "inherit",
+  env: {
+    ...process.env,
+    TAURI_WEBVIEW_AUTOMATION: "true",
+    YANZHOU_HOME: join(base, "home"),
+    XDG_DATA_HOME: join(base, "data"),
+    XDG_CONFIG_HOME: join(base, "config"),
+    XDG_CACHE_HOME: join(base, "cache"),
+  },
+});
+const api = async (path, params, method) => {
+  const response = await fetch("http://127.0.0.1:" + port + path, {
+    method: method ?? (params ? "POST" : "GET"),
+    headers: { "content-type": "application/json" },
+    body: params ? JSON.stringify(params) : undefined,
+    signal: AbortSignal.timeout(20000),
+  });
+  const { value } = await response.json();
+  if (!response.ok) throw Error(JSON.stringify(value));
+  return value;
+};
+let session = "";
+const script = (script, ...args) =>
+  api(session + "/execute/sync", { script, args });
+async function until(check) {
+  const until = Date.now() + 9500;
+  do {
+    if (await check()) return;
+    await delay(100);
+  } while (Date.now() < until);
+  const details = await script("return document.body.innerText.slice(-800)");
+  throw Error("Timeout: " + check + "\n" + details);
+}
+const bySelector = (selector) =>
+  until(() =>
+    script("return !!document.querySelector(arguments[0])", selector),
+  );
+async function click(selector) {
+  await bySelector(selector);
+  const ref = await api(session + "/element", {
+    using: "css selector",
+    value: selector,
+  });
+  await api(session + "/element/" + Object.values(ref)[0] + "/click", {});
+}
+async function snap(name) {
+  if (output) {
+    await delay(420);
+    const screenshot = await api(session + "/screenshot");
+    await writeFile(
+      join(output, name + ".png"),
+      Buffer.from(screenshot, "base64"),
+    );
+  }
+}
+async function open() {
+  const settings = { "webkitgtk:browserOptions": { binary } };
+  const result = await api("/session", {
+    capabilities: { alwaysMatch: settings },
+  });
+  session = "/session/" + result.sessionId;
+  await bySelector(".cm-content");
+  assert.equal(await script("return location.protocol"), "tauri:");
+  assert.equal(
+    await script("return typeof window.__TAURI_INTERNALS__"),
+    "object",
+  );
+  await until(() => script('return !document.querySelector("#boot-screen")'));
+}
+async function close() {
+  await api(session, undefined, "DELETE");
+  session = "";
+}
+// Only on a dedicated virtual display: this interacts with its real clipboard.
+async function clipboardSmoke(passage) {
+  await click(".desk-actions .primary");
+  await until(() =>
+    script('return document.activeElement.matches(".cm-content")'),
+  );
+  const chord = async (...keys) => {
+    const actions = [
+      ...keys.map((value) => ({ type: "keyDown", value })),
+      ...keys.toReversed().map((value) => ({ type: "keyUp", value })),
+    ];
+    await api(session + "/actions", {
+      actions: [{ type: "key", id: "kbd", actions }],
+    });
+  };
+  const ctrl = "\ue009";
+  await chord(ctrl, "a");
+  await chord(ctrl, "c");
+  await chord(ctrl, "\ue010");
+  await chord("\ue008", "\ue007");
+  await chord(ctrl, "v");
+  await until(() =>
+    script('return document.querySelectorAll(".cm-note-line").length===2'),
+  );
+  await click('button[aria-label^="只看正文"]');
+  await bySelector(".clean-sheet");
+  const published = await script(
+    'return document.querySelector(".clean-sheet .cm-content").innerText.trim()',
+  );
+  assert.equal(published, passage + "\n" + passage);
+  console.log("Native mixed clipboard passed.");
+}
+const handles = () => api(session + "/window/handles");
+const activate = (handle) => api(session + "/window", { handle });
+async function detach(main) {
+  await click('button[aria-label="悬浮到桌面"]');
+  await until(async () => (await handles()).length === 2);
+  return (await handles()).find((id) => id !== main);
+}
+async function floatingSmoke(fill, requests) {
+  const main = await api(session + "/window");
+  const revision = "先写岸上的灯。这里再想想船夫为什么没来。";
+  await fill(".ai-draft textarea", revision);
+  const bird = await detach(main);
+  await api(session + "/window/minimize", {});
+  await until(() => script("return document.hidden"));
+  await activate(bird);
+  await bySelector(".bird");
+  await until(() => script("return innerWidth===76 && innerHeight===76"));
+  const position = await script("return [screenX,screenY]");
+  await snap("native-bird");
+  // The secondary window may only relay questions. Even an explicit
+  // attempt to use the main window's book command must fail.
+  await script(`window.__TAURI_INTERNALS__.invoke("dispatch",{method:"book.list",params:{}})
+    .then(()=>window.permissionResult="unexpected",e=>window.permissionResult=JSON.stringify(e))`);
+  await until(() => script("return !!window.permissionResult"));
+  assert.match(await script("return window.permissionResult"), /请回到稿纸/);
+  await click(".bird");
+  await bySelector(".float-chat .answer");
+  await until(() => script("return innerWidth===364 && innerHeight>=400"));
+  assert.ok(
+    !(await script("return document.body.innerText")).includes(revision),
+  );
+  await fill(".float-chat textarea", "接着写，船夫为什么没有来？");
+  await click(".float-chat .send");
+  await until(() =>
+    script(
+      'return document.querySelectorAll(".float-chat .answer").length===2',
+    ),
+  );
+  assert.equal(requests.length, 3);
+  const body = requests[2].payload;
+  assert.match(body.messages.at(-1).content, /船夫为什么没有来/);
+  assert.match(JSON.stringify(body.messages), /再揭示等船的人/);
+  assert.ok(!JSON.stringify(body.messages).includes(revision));
+  assert.equal(
+    await script("return document.querySelector('textarea').value"),
+    "",
+  );
+  await snap("native-float");
+  await click(".float-log .return");
+  await bySelector(".bird");
+  await until(() => script("return innerWidth===76 && innerHeight===76"));
+  const folded = await script("return [screenX,screenY]");
+  assert.ok(
+    folded.every((v, i) => Math.abs(v - position[i]) <= 3),
+    JSON.stringify({ position, folded }),
+  );
+  await activate(main);
+  await until(() => script("return !document.hidden"));
+  await bySelector(".assistant-window:not([hidden])");
+  await until(() =>
+    script('return document.querySelectorAll(".ai-answer").length===2'),
+  );
+  assert.equal(
+    await script("return document.querySelector('.ai-draft textarea').value"),
+    revision,
+  );
+  await click('button[aria-label="收回桌面小鹭"]');
+  await until(async () => (await handles()).length === 1);
+  console.log(
+    "Native minimization, floating chat, permissions, return and unpublished edits passed.",
+  );
+}
+
+async function cleanupSmoke() {
+  if (await script("return !!document.querySelector('.clean-sheet')"))
+    await script(
+      "window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))",
+    );
+  const main = await api(session + "/window");
+  await click(".perch");
+  const bird = await detach(main);
+  await activate(bird);
+  await click(".bird");
+  await click('button[aria-label="结束桌面悬浮"]');
+  await activate(main);
+  await until(async () => (await handles()).length === 1);
+  await click(".perch");
+  await detach(main);
+  const children = (
+    await readFile(`/proc/${driver.pid}/task/${driver.pid}/children`, "utf8")
+  )
+    .trim()
+    .split(/\s+/);
+  const target = await realpath(binary);
+  const app = (
+    await Promise.all(
+      children.map(async (pid) =>
+        (await readlink("/proc/" + pid + "/exe").catch(() => "")) === target
+          ? pid
+          : null,
+      ),
+    )
+  ).find(Boolean);
+  assert.ok(app, "expected the isolated Yanzhou child");
+  // Issue the same destruction command used after the save-on-close guard.
+  await script(
+    'setTimeout(()=>window.__TAURI_INTERNALS__.invoke("plugin:window|destroy",{label:"main"}),50)',
+  );
+  await until(() =>
+    access("/proc/" + app).then(
+      () => false,
+      () => true,
+    ),
+  );
+  console.log("Closing the bird alone and exiting with it attached passed.");
+}
+async function modelSmoke() {
+  const requests = [];
+  const model = mockServer(async (req, res) => {
+    let raw = "";
+    for await (const chunk of req) raw += chunk;
+    const payload = JSON.parse(raw);
+    requests.push({ payload, url: req.url, key: req.headers.authorization });
+    const proposal = {
+      type: "function",
+      id: "propose01",
+      function: {
+        name: "propose_card",
+        arguments: JSON.stringify({
+          category: "outline",
+          title: "临水",
+          content: "先写岸上的灯，再揭示等船的人。",
+        }),
+      },
+    };
+    const message =
+      requests.length === 1
+        ? { role: "assistant", tool_calls: [proposal], content: null }
+        : {
+            role: "assistant",
+            content:
+              requests.length === 2
+                ? "已整理一份待确认的大纲。"
+                : "船夫其实已经到了。他摘下了船头的灯，怕岸上等他的人认出这条船。",
+          };
+    res
+      .writeHead(200, { "Content-Type": "application/json" })
+      .end(JSON.stringify({ choices: [{ message }] }));
+  });
+  model.listen(0, "127.0.0.1");
+  await once(model, "listening");
+  const fill = (selector, value) =>
+    script(
+      'const el=document.querySelector(arguments[0]);const set=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el),"value").set;set.call(el,arguments[1]);el.dispatchEvent(new Event("input",{bubbles:true}));return true',
+      selector,
+      value,
+    );
+  try {
+    await click('button[aria-label="收起面板"]');
+    await click(".perch");
+    await click(".connection-prompt .btn");
+    await bySelector(".assistant-settings input[type=url]");
+    await fill(
+      ".assistant-settings input[type=url]",
+      "http://127.0.0.1:" + model.address().port + "/v1",
+    );
+    await fill(".assistant-settings input:not([type])", "native-test");
+    await fill(
+      ".assistant-settings input[type=password]",
+      "temporary-test-token",
+    );
+    await click(".connection-actions .primary");
+    await bySelector(".ask textarea");
+    await fill(".ask textarea", "起草一份大纲");
+    await click(".ask-send");
+    await bySelector(".ai-answer");
+    assert.equal(requests.length, 2);
+    assert.equal(requests[0].url, "/v1/chat/completions");
+    assert.equal(requests[0].key, "Bearer temporary-test-token");
+    assert.equal(requests[0].payload.model, "native-test");
+    assert.ok(!JSON.stringify(requests).includes("风停在篷上"));
+    assert.ok(!JSON.stringify(requests).includes("沈砚"));
+    assert.ok(
+      !(await script("return JSON.stringify(localStorage)")).includes(
+        "temporary-test-token",
+      ),
+    );
+    await snap("native-assistant");
+    if (process.env.YANZHOU_TEST_FLOAT === "1")
+      await floatingSmoke(fill, requests);
+    await click(".ai-draft .primary");
+    await bySelector(".draft-result");
+    const original = await text();
+    await click(".answer-actions summary");
+    await click(".answer-actions .chips button:first-child");
+    await bySelector(".ai-answer .ai-draft textarea");
+    await fill(
+      ".ai-answer .ai-draft textarea",
+      "先让岸上熄灯。\n再写船上亮灯。",
+    );
+    await click(".ai-answer .draft-controls .link");
+    await click(".ai-answer .draft-controls .primary");
+    await until(() =>
+      script(
+        'return document.activeElement.matches(".cm-content") && document.querySelectorAll(".cm-note-line").length === 3',
+      ),
+    );
+    assert.ok((await text()).includes("再写船上亮灯"));
+    await script(
+      'document.activeElement.dispatchEvent(new KeyboardEvent("keydown",{key:"z",ctrlKey:true,bubbles:true,cancelable:true}))',
+    );
+    await until(async () => (await text()) === original);
+    console.log("Native multiline assistant thought and single undo passed.");
+    await click('button[aria-label="作品素材"]');
+    await bySelector(".note-item");
+    assert.ok(
+      (
+        await script("return document.querySelector('.note-item').innerText")
+      ).includes("临水"),
+    );
+    await click('button[aria-label="收起面板"]');
+    await click(".today-written");
+    await bySelector(".growth-grid");
+    await snap("native-growth");
+    await click('.growth-dialog button[aria-label="关闭"]');
+    await click(".to-library");
+    await bySelector(".desk-actions");
+    await until(() =>
+      script(
+        'return document.querySelector(".desk-actions").innerText.includes("临水")',
+      ),
+    );
+    await snap("native-desk");
+  } finally {
+    model.closeAllConnections();
+    model.close();
+  }
+}
+
+async function text() {
+  return script(
+    'return document.querySelector(".cm-content").innerText.trim()',
+  );
+}
+try {
+  await until(() =>
+    api("/status")
+      .then((x) => x.ready)
+      .catch(() => false),
+  );
+  await open();
+  await snap("native-home");
+  assert.ok(
+    await script("return document.activeElement.matches('.cm-content')"),
+  );
+  assert.ok(await script("return !!document.querySelector('.fresh')"));
+  assert.equal(
+    await script("return document.querySelector('.chapter-path').offsetWidth"),
+    0,
+  );
+  const passage = "风停在篷上，船去往山中。🚣";
+  await script(
+    'const el=document.querySelector(".cm-content");el.focus();return document.execCommand("insertText",false,arguments[0])',
+    passage,
+  );
+  await until(async () => (await text()) === passage);
+  await until(() =>
+    script(
+      'return document.querySelector(".save-indicator")?.innerText.includes("已保存")',
+    ),
+  );
+  const key = async (k, ctrl = false, alt = false) =>
+    script(
+      'return document.activeElement.dispatchEvent(new KeyboardEvent("keydown",{key:arguments[0],ctrlKey:arguments[1],altKey:arguments[2],bubbles:true,cancelable:true}))',
+      k,
+      ctrl,
+      alt,
+    );
+  await key("Enter");
+  await bySelector(".cm-note-line");
+  assert.ok(
+    await script("return document.activeElement.matches('.cm-content')"),
+  );
+  const note = "@沈砚：收起橹，等水退。";
+  await script(
+    'return document.execCommand("insertText",false,arguments[0])',
+    note,
+  );
+  await until(async () => (await text()).includes(note));
+  await key("s", true);
+  await until(() =>
+    script(
+      'return document.querySelector(".save-indicator").innerText.includes("已保存")',
+    ),
+  );
+  const source = await text();
+  assert.ok(!source.includes("//"));
+  await snap("native-writer");
+  const alt = (k) => key(k, false, true);
+  await alt("m");
+  await until(() =>
+    script('return document.activeElement.matches(".material-search input")'),
+  );
+  await alt("1");
+  await script('return document.execCommand("insertText",false,"沈砚")');
+  await until(() =>
+    script(
+      'return document.querySelector(".material-search input")?.value === "沈砚"',
+    ),
+  );
+  await key("ArrowDown");
+  await bySelector("[data-picked]");
+  assert.ok(
+    await script(
+      'return document.querySelector("[data-picked]").innerText.includes("收起橹")',
+    ),
+  );
+  await key("Enter");
+  await until(() =>
+    script(
+      'return !document.querySelector(".note-panel") && document.activeElement.matches(".cm-content")',
+    ),
+  );
+  await alt("ArrowLeft");
+  await until(() =>
+    script('return document.activeElement.matches(".cm-content")'),
+  );
+  assert.equal(await text(), source);
+  console.log("Native keyboard lookup kept the manuscript intact.");
+  await click('button[aria-label^="只看正文"]');
+  await bySelector(".clean-sheet");
+  assert.equal(
+    await script(
+      'return document.querySelector(".clean-sheet .cm-content").innerText.trim()',
+    ),
+    passage,
+  );
+  await key("Escape");
+  await bySelector(".writer-switch");
+  await click(".writer-switch");
+  await bySelector(".folio-paper");
+  assert.equal(await text(), source);
+  await click('button[aria-label="切换界面"]');
+  await bySelector(".writer-top");
+  await click(".to-library");
+  await bySelector(".hero");
+  await close();
+  await open();
+  assert.equal(await text(), source);
+  assert.ok(
+    await script("return document.activeElement.matches('.cm-content')"),
+  );
+  await click('button[aria-label="创作轨迹"]');
+  await bySelector(".event-edit");
+  assert.ok(
+    (
+      await script(
+        'return Array.from(document.querySelectorAll(".event-edit")).map(e=>e.innerText).join(" ")',
+      )
+    ).includes("风停在篷上"),
+  );
+  await snap("native-restart");
+  await modelSmoke();
+  if (process.env.YANZHOU_TEST_CLIPBOARD === "1") await clipboardSmoke(passage);
+  if (process.env.YANZHOU_TEST_FLOAT === "1") await cleanupSmoke();
+  console.log(
+    "Native IPC, blank first page, inline comments, clean preview, UI swap, save, resume, model calls, proposed drafts, growth and recent desk passed.",
+  );
+} finally {
+  if (session) await close().catch(() => {});
+  if (driver.exitCode === null) {
+    const closed = once(driver, "exit");
+    driver.kill();
+    await closed;
+  }
+  // WebKit can flush a final cache entry just after the driver exits.
+  await rm(base, { recursive: true, maxRetries: 6, retryDelay: 120 });
+}

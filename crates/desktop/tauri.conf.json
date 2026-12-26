@@ -1,0 +1,33 @@
+{
+  "$schema": "../../node_modules/@tauri-apps/cli/config.schema.json",
+  "productName": "砚舟",
+  "version": "0.1.0",
+  "identifier": "studio.yanzhou.writer",
+  "build": {
+    "beforeDevCommand": "npm run ui -- --port 1420 --strictPort",
+    "devUrl": "http://127.0.0.1:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "砚舟",
+        "label": "main",
+        "width": 1340,
+        "height": 866,
+        "minWidth": 800,
+        "minHeight": 560,
+        "center": true,
+        "backgroundColor": "#faf9f6"
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost; img-src 'self' data: asset:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "icon": ["icons/32x32.png","icons/128x128.png","icons/icon.png","icons/icon.ico","icons/icon.icns"]
+  }
+}
