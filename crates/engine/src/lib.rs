@@ -3,6 +3,7 @@
 mod activity;
 pub mod archive;
 mod error;
+mod followups;
 mod growth;
 mod journal;
 mod keyframes;
@@ -238,7 +239,11 @@ pub fn builtins() -> Registry {
                 b.query("assistant.tools", |_, _: Empty| {
                     Ok(yanzhou_assistant::catalog())
                 })?;
-                b.query("assistant.search", library::passages)
+                b.query("assistant.search", library::passages)?;
+                b.query("assistant.followups", followups::list)?;
+                b.route("assistant.remember", |ctx, input| {
+                    followups::save(&mut ctx.db, input)
+                })
             },
         ),
         api,

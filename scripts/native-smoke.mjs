@@ -55,8 +55,8 @@ const api = async (path, params, method) => {
 let session = "";
 const script = (script, ...args) =>
   api(session + "/execute/sync", { script, args });
-async function until(check) {
-  const until = Date.now() + 9500;
+async function until(check, timeout = 9500) {
+  const until = Date.now() + timeout;
   do {
     if (await check()) return;
     await delay(100);
@@ -75,6 +75,25 @@ async function click(selector) {
     value: selector,
   });
   await api(session + "/element/" + Object.values(ref)[0] + "/click", {});
+}
+// WebKit can acknowledge a newly opened form before the containing log
+// finishes scrolling. Wait for its button to be the actual pointer target.
+async function settled(selector) {
+  await bySelector(selector);
+  await script(
+    'document.querySelector(arguments[0]).scrollIntoView({block:"nearest"})',
+    selector,
+  );
+  let previous = "";
+  await until(async () => {
+    const position = await script(
+      'const el=document.querySelector(arguments[0]);if(!el || el.disabled)return "";const b=el.getBoundingClientRect();return el.contains(document.elementFromPoint(b.x+b.width/2,b.y+b.height/2)) ? [b.x,b.y,b.width,b.height].join(",") : ""',
+      selector,
+    );
+    const stable = !!position && previous === position;
+    previous = position;
+    return stable;
+  });
 }
 async function snap(name) {
   if (output) {
@@ -264,6 +283,7 @@ async function floatingSmoke(fill, requests) {
   await click(last + ' [aria-label="用 AI 绘图"]');
   await fill(".picture-brief textarea", "背着纸灯的黑猫");
   assert.equal(requests.length, 6);
+  await settled(".picture-brief button[type=submit]");
   await click(".picture-brief button[type=submit]");
   await bySelector(last + " .doll image");
   assert.equal(requests.length, 7);
@@ -286,6 +306,84 @@ async function floatingSmoke(fill, requests) {
   await fill(".ask textarea", "换回小鹭");
   await click(".ask-send");
   await bySelector('.pet-profile [data-figure="egret"]');
+  // A live reply in the main editor can be steered from the compact
+  // companion. The old stream must be dropped and the same job retained.
+  await fill(".ask textarea", "起草大纲，先等一等渡船");
+  await click(".ask-send");
+  await bySelector(".conversation-turn:last-child .work-preview");
+  assert.equal(requests.length, 8);
+  assert.equal(requests[7].payload.stream, true);
+  assert.match(requests[7].payload.messages[0].content, /负责「大纲」/);
+  await activate(bird);
+  await click(".bird");
+  const work = ".float-log > section:last-of-type";
+  await bySelector(work + " .work-preview");
+  await until(() => script("return innerWidth===364 && innerHeight>=400"));
+  await snap("native-live");
+  await click(work + ' [aria-label="引导大纲"]');
+  await fill(".float-chat textarea", "补充，改成没有人上船");
+  await snap("native-steer");
+  await click(".float-chat .send");
+  await bySelector(work + " .answer");
+  await until(() =>
+    script('return !document.querySelector(".float-chat textarea").value'),
+  );
+  assert.equal(requests.length, 9);
+  assert.match(requests[8].payload.messages.at(-1).content, /没有人上船/);
+  assert.match(JSON.stringify(requests[8].payload.messages), /先等一等渡船/);
+  assert.doesNotMatch(
+    JSON.stringify(requests[8].payload.messages),
+    /船上坐满了人/,
+  );
+  assert.ok(!JSON.stringify(requests[8]).includes(revision));
+  await click('button[aria-label="回到砚舟"]');
+  await activate(main);
+  await bySelector(".conversation-turn:last-child .ai-answer");
+  assert.match(
+    await script(
+      'return document.querySelector(".conversation-turn:last-child .ai-answer").innerText',
+    ),
+    /空船靠岸/,
+  );
+  assert.equal(
+    await script("return document.querySelector('.ai-draft textarea').value"),
+    revision,
+  );
+  console.log(
+    "Native live streaming and steering from a floating companion passed.",
+  );
+  const manuscript = await text();
+  await activate(bird);
+  await click(".bird");
+  await until(() => script("return innerWidth===364 && innerHeight>=400"));
+  await fill(".float-chat textarea", "记住，让船夫在山口露面");
+  await click(".float-chat .send");
+  await bySelector(work + " .return");
+  assert.equal(requests.length, 9);
+  await click(work + " .return");
+  await activate(main);
+  await bySelector(".follow-item");
+  assert.match(
+    await script('return document.querySelector(".follow-item").innerText'),
+    /山口/,
+  );
+  await click(".review-head");
+  await click(".review-settings .check-now");
+  await bySelector(".review-advice .source-quote");
+  assert.equal(requests.length, 10);
+  const check = requests[9].payload;
+  assert.equal(check.messages.length, 2);
+  assert.ok(!check.tools);
+  assert.ok(check.messages.at(-1).content.includes("风停在篷上"));
+  assert.ok(!JSON.stringify(check).includes("收起橹"));
+  assert.ok(!JSON.stringify(check).includes(revision));
+  assert.equal(await text(), manuscript);
+  await snap("native-review");
+  await click(".follow-title button");
+  await bySelector(".conversation:not([hidden])");
+  console.log(
+    "Native creative follow-ups, explicit review, note exclusion and unchanged manuscript passed.",
+  );
   await click('button[aria-label="收回桌面小鹭"]');
   console.log(
     "Native assistant avatar, gesture, two-way sync and reset passed.",
@@ -366,6 +464,46 @@ async function modelSmoke() {
     for await (const chunk of req) raw += chunk;
     const payload = JSON.parse(raw);
     requests.push({ payload, url: req.url, key: req.headers.authorization });
+    if (payload.messages?.[0]?.content?.includes("停笔检查子对话")) {
+      const findings = [
+        {
+          type: "logic",
+          title: "船还在借风吗？",
+          quote: "风停在篷上",
+          advice: "若是逆流的船，可以点出是谁在撑篙。",
+        },
+      ];
+      res.writeHead(200, { "content-type": "application/json" }).end(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                role: "assistant",
+                content: JSON.stringify({ findings }),
+              },
+            },
+          ],
+        }),
+      );
+      return;
+    }
+    if (payload.messages?.at(-1)?.content?.includes("先等一等渡船")) {
+      res.writeHead(200, { "Content-Type": "text/event-stream" });
+      res.write(
+        'data: {"choices":[{"delta":{"role":"assistant","content":"船上坐满了人"}}]}\n\n',
+      );
+      return;
+    }
+    if (payload.messages?.at(-1)?.content?.includes("没有人上船")) {
+      res.writeHead(200, { "Content-Type": "text/event-stream" });
+      res.write(
+        'data: {"choices":[{"delta":{"role":"assistant","content":"空船"}}]}\n\n',
+      );
+      res.end(
+        'data: {"choices":[{"delta":{"content":"靠岸。"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+      );
+      return;
+    }
     if (req.url === "/v1/images/generations") {
       res
         .writeHead(200, { "Content-Type": "application/json" })
@@ -438,6 +576,9 @@ async function modelSmoke() {
       "temporary-test-token",
     );
     if (process.env.YANZHOU_TEST_FLOAT === "1") {
+      await click(".worker-settings summary");
+      await click('.worker-settings [aria-label="边生成边显示"]');
+      await click(".worker-settings summary");
       await click(".paint-settings summary");
       await fill(".paint-settings input", "paint-native");
     }
@@ -503,12 +644,80 @@ async function modelSmoke() {
       ),
     );
     await snap("native-desk");
+    if (process.env.YANZHOU_TEST_IDLE === "1") await idleSmoke(requests);
   } finally {
     model.closeAllConnections();
     model.close();
   }
 }
 
+// Verify the real WebKitGTK clock on an isolated desktop, without
+// substituting the browser timer used by the production editor.
+async function idleSmoke(requests) {
+  const initial = requests.length;
+  await click(".lake-write");
+  await until(() =>
+    script("return document.activeElement.matches('.cm-content')"),
+  );
+  const original = await text();
+  await click(".perch");
+  await click(".follow-toggle");
+  await click(".review-head");
+  await click(".review-settings label:last-of-type input");
+  await bySelector(".review-timing select");
+  await script(
+    'const el=document.querySelector(".review-timing select");el.value="30";el.dispatchEvent(new Event("change",{bubbles:true}))',
+  );
+  await click('button[aria-label="收起小鹭"]');
+  await until(() =>
+    script("return document.activeElement.matches('.cm-content')"),
+  );
+  const phrase = "雾里传来了桨声。";
+  const started = Date.now();
+  await script(
+    'const el=document.querySelector(".cm-content");el.focus();getSelection().collapse(el.querySelector(".cm-line").firstChild,0);return document.execCommand("insertText",false,arguments[0])',
+    phrase,
+  );
+  await until(async () => (await text()) === phrase + original);
+  await until(() =>
+    script(
+      'return document.querySelector(".save-indicator")?.innerText.includes("已保存")',
+    ),
+  );
+  await until(() => requests.length > initial, 46000);
+  const elapsed = Date.now() - started;
+  assert.ok(elapsed >= 29500, "停笔前发送了请求");
+  await bySelector(".pet-notice");
+  await until(() =>
+    script(
+      'return document.querySelector(".pet-notice")?.textContent.includes("条停笔建议")',
+    ),
+  );
+  assert.equal(requests.length, initial + 1);
+  const payload = requests[initial].payload;
+  assert.equal(payload.messages.length, 2);
+  assert.ok(!payload.tools);
+  assert.ok(payload.messages.at(-1).content.includes(phrase));
+  assert.ok(!JSON.stringify(payload).includes("沈砚"));
+  if (process.env.YANZHOU_TEST_FLOAT === "1")
+    assert.ok(payload.messages.at(-1).content.includes("山口"));
+  assert.equal(await text(), phrase + original);
+  assert.ok(
+    await script("return document.activeElement.matches('.cm-content')"),
+  );
+  await snap("native-automatic");
+  await script(
+    'document.activeElement.dispatchEvent(new KeyboardEvent("keydown",{key:"z",ctrlKey:true,bubbles:true,cancelable:true}))',
+  );
+  await until(async () => (await text()) === original);
+  await click(".to-library");
+  await bySelector(".lake-compass");
+  console.log(
+    "Native automatic pause review after " +
+      elapsed +
+      " ms, saved content, privacy and focus passed.",
+  );
+}
 async function text() {
   return script(
     'return document.querySelector(".cm-content").innerText.trim()',

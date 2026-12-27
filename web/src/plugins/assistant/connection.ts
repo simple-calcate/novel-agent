@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { useSyncExternalStore } from "react";
 import { native, explain } from "../../host/bridge";
 import type { Tool } from "../../host/protocol";
@@ -8,6 +8,9 @@ export interface Model {
   endpoint: string;
   model: string;
   painter?: string;
+  worker?: string;
+  sequential?: boolean;
+  stream?: boolean;
   key: string;
   tools: boolean;
 }
@@ -41,6 +44,9 @@ class Connection {
           endpoint: validateEndpoint(saved.endpoint),
           model: saved.model,
           tools: saved.tools !== false,
+          worker: typeof saved.worker === "string" ? saved.worker.trim() : "",
+          sequential: saved.sequential === true,
+          stream: saved.stream === true,
           painter:
             typeof saved.painter === "string" ? saved.painter.trim() : "",
           key: "",
@@ -64,6 +70,9 @@ class Connection {
       model: value.model.trim(),
       tools: value.tools,
       painter: value.painter?.trim(),
+      worker: value.worker?.trim(),
+      sequential: !!value.sequential,
+      stream: !!value.stream,
     };
     localStorage.setItem(this.name, JSON.stringify(saved));
     this.value = { ...saved, key: value.key.trim() };
@@ -107,9 +116,10 @@ export async function chat(
   messages: Message[],
   tools: Tool[],
   signal: AbortSignal,
+  progress?: (text: string) => void,
 ): Promise<Message> {
   return dispatch<Message>(
-    "chat",
+    model.stream && progress ? "stream" : "chat",
     {
       endpoint: model.endpoint,
       model: model.model,
@@ -118,6 +128,7 @@ export async function chat(
       messages,
     },
     signal,
+    model.stream ? progress : undefined,
   );
 }
 export function illustrate(model: Model, prompt: string, signal: AbortSignal) {
@@ -128,12 +139,46 @@ export function illustrate(model: Model, prompt: string, signal: AbortSignal) {
     signal,
   );
 }
+async function readStream<T>(
+  response: Response,
+  receive: (delta: string) => void,
+): Promise<T> {
+  if (!response.body) throw Error("未收到模型回复。");
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let pending = "";
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      pending += decoder.decode(value, { stream: true });
+      const lines = pending.split("\n");
+      pending = lines.pop()!;
+      for (const line of lines) {
+        const row = JSON.parse(line);
+        if (row.error) throw Error(row.error);
+        if (row.result) return row.result as T;
+        if (typeof row.delta === "string") receive(row.delta);
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  throw Error("模型回复中断，未提交这次结果。");
+}
 async function dispatch<T>(
-  action: "chat" | "portrait",
+  action: "chat" | "portrait" | "stream",
   data: Record<string, unknown>,
   signal: AbortSignal,
+  progress?: (text: string) => void,
 ) {
   signal.throwIfAborted();
+  let partial = "";
+  const receive = (delta: string) => {
+    if (!progress || signal.aborted) return;
+    partial += delta;
+    progress(partial);
+  };
   const requestId = newId();
   const request = { ...data, requestId };
   const cancel = () => {
@@ -148,7 +193,14 @@ async function dispatch<T>(
   };
   signal.addEventListener("abort", cancel, { once: true });
   try {
-    if (native) return await invoke<T>("assistant_" + action, { request });
+    if (native) {
+      if (action === "stream") {
+        const chunks = new Channel<string>();
+        chunks.onmessage = receive;
+        return await invoke<T>("assistant_stream", { request, chunks });
+      }
+      return await invoke<T>("assistant_" + action, { request });
+    }
     const response = await fetch("/api/v1/assistant/" + action, {
       method: "POST",
       headers,
@@ -156,6 +208,8 @@ async function dispatch<T>(
       cache: "no-store",
       signal,
     });
+    if (action === "stream" && response.ok)
+      return await readStream<T>(response, receive);
     const data = await response.json().catch(() => null);
     if (!response.ok || !data?.result)
       throw Error(
@@ -166,6 +220,7 @@ async function dispatch<T>(
     signal.throwIfAborted();
     throw Error(explain(e));
   } finally {
+    progress = undefined;
     signal.removeEventListener("abort", cancel);
   }
 }

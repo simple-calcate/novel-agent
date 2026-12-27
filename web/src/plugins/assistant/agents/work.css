@@ -1,0 +1,473 @@
+/* The main conversation and the floating window share these thread controls. */
+:is(.assistant-window, .float-chat) {
+  --thread-ink: var(--quiet, var(--green));
+  --thread-paper: var(--surface, var(--paper));
+  --thread-wash: color-mix(in srgb, var(--green) 7%, transparent);
+}
+.work-log {
+  font-size: 12px;
+  line-height: 1.65;
+  color: var(--muted);
+  margin: 0 0 8px;
+}
+.work-log.team {
+  border-block: 1px solid var(--line);
+  padding: 7px 0;
+}
+.work-log small,
+.work-detail small {
+  font-size: 11px;
+  color: var(--muted);
+}
+.work-line,
+.work-heading,
+.work-name,
+.work-action,
+.work-icon,
+.work-toggle,
+.route-pick,
+.routing,
+.work-list > div,
+.float-options,
+.work-pop button,
+.work-detail > div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.work-log svg,
+.routing svg,
+.work-bar svg {
+  flex: none;
+}
+.work-heading {
+  color: var(--ink);
+  font-size: 12px;
+  padding: 0 3px 5px;
+}
+.work-heading span {
+  color: var(--thread-ink);
+  font-variant-numeric: tabular-nums;
+}
+.work-heading small {
+  margin-left: auto;
+}
+.work-line {
+  gap: 4px;
+  min-height: 29px;
+}
+.work-log .work-name {
+  flex: 1;
+  font-size: 12px;
+  text-align: left;
+  justify-content: flex-start;
+  color: var(--thread-ink);
+  padding: 5px 3px;
+  border-radius: 7px;
+}
+.work-name b,
+.work-pop b {
+  font-weight: 550;
+  white-space: nowrap;
+  color: var(--ink);
+}
+.work-name span,
+.work-toggle span,
+.route-pick span,
+.work-pop small {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.work-name span,
+.work-toggle span {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.work-arrow {
+  color: var(--muted);
+  transition: transform 0.2s ease;
+}
+.work-name[aria-expanded="true"] .work-arrow {
+  transform: rotate(90deg);
+}
+.work-detail,
+.work-result {
+  border-left: 1px solid var(--line);
+  padding: 2px 0 2px 13px;
+  margin: 3px 0 5px 9px;
+}
+.work-log .work-detail > p {
+  margin: 1px 0 4px;
+}
+.work-detail > div {
+  margin-block: 3px;
+}
+.work-detail > div svg {
+  color: var(--thread-ink);
+}
+.work-result,
+.work-preview,
+.work-question {
+  color: var(--body, var(--text));
+  font-size: 14px;
+  line-height: 1.85;
+  overflow-wrap: anywhere;
+}
+.work-log .work-result > p,
+.work-log .work-preview,
+.work-log p.guidance {
+  white-space: pre-wrap;
+  margin: 3px 0;
+}
+.work-log .work-preview::after {
+  content: "";
+  display: inline-block;
+  margin: 0 3px;
+  width: 4px;
+  height: 1em;
+  vertical-align: text-bottom;
+  background: var(--thread-ink);
+  animation: thread-wink 1s ease infinite alternate;
+}
+.work-log p.guidance {
+  color: var(--thread-ink);
+  margin: 4px 0;
+  padding: 3px 9px;
+  overflow-wrap: anywhere;
+  max-height: 90px;
+  overflow-y: auto;
+}
+.guidance svg {
+  margin-right: 6px;
+  vertical-align: -2px;
+}
+.work-log button.work-action,
+.work-list button.work-action,
+.work-icon,
+.route-pick,
+.work-pop button.work-stop {
+  font-size: 12px;
+  color: var(--green);
+  padding: 4px 6px;
+  flex: none;
+  gap: 4px;
+  border-radius: 7px;
+}
+.work-icon {
+  min-width: 23px;
+  min-height: 23px;
+  justify-content: center;
+}
+.work-step[data-phase="failed"] .work-name,
+.work-step[data-phase="failed"] .connection-error {
+  color: var(--red, var(--alert));
+}
+.work-question {
+  background: var(--thread-wash);
+  border-radius: 12px;
+  padding: 9px 11px;
+  margin-block: 5px 9px;
+}
+.work-question p {
+  margin: 0 0 6px;
+}
+.work-choices {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.work-choices button {
+  background: var(--thread-paper);
+  padding: 5px 9px;
+  border-radius: 9px;
+  font-size: 12px;
+  color: var(--green);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.work-choices button:last-child {
+  background: transparent;
+}
+:is(.work-log, .routing, .work-bar) button:enabled:hover,
+.ask-stop:hover {
+  background: var(--thread-wash);
+  color: var(--green);
+}
+.work-bar {
+  position: relative;
+  flex: none;
+  color: var(--thread-ink);
+  background: var(--thread-wash);
+  z-index: 4;
+}
+.work-toggle {
+  width: 100%;
+  padding: 7px 16px;
+  font-size: 12px;
+  gap: 8px;
+  min-height: 33px;
+}
+.work-toggle b {
+  font-weight: 500;
+  white-space: nowrap;
+}
+.work-toggle span {
+  flex: 1;
+  text-align: left;
+}
+.routing {
+  position: relative;
+  max-width: 70%;
+  gap: 3px;
+}
+.route-pick {
+  max-width: 100%;
+  flex: auto;
+  padding: 4px 2px;
+  min-height: 24px;
+  gap: 5px;
+}
+.route-pick[aria-expanded="true"] {
+  background: var(--thread-wash);
+}
+.work-pop {
+  position: absolute;
+  z-index: 10;
+  max-height: min(330px, 47dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 5px 6px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  color: var(--body, var(--text));
+  font-size: 12px;
+  line-height: 1.45;
+  background: var(--thread-paper);
+  box-shadow:
+    0 8px 28px #0a322423,
+    0 1px 4px #122e2311;
+}
+.routing-list {
+  bottom: calc(100% + 6px);
+  left: -6px;
+  width: min(268px, calc(100vw - 69px));
+}
+.work-list {
+  left: 10px;
+  right: 10px;
+  top: calc(100% + 5px);
+}
+.work-pop button {
+  align-items: center;
+  justify-content: start;
+  text-align: left;
+  gap: 9px;
+  padding: 8px 7px;
+  border-radius: 8px;
+  line-height: 1.45;
+}
+.routing-list button {
+  width: 100%;
+}
+.work-pop button > span {
+  display: block;
+  min-width: 0;
+}
+.work-pop button[aria-pressed="true"] {
+  background: var(--thread-wash);
+}
+.work-pop small {
+  display: block;
+  font-size: 11.5px;
+  color: var(--muted);
+  white-space: normal;
+}
+.work-pop svg {
+  color: var(--thread-ink);
+}
+.work-list > div button:first-child {
+  flex: 1;
+}
+.work-list button.work-stop {
+  padding: 6px;
+}
+.ask-stop {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  color: var(--green);
+}
+.pet-notice {
+  position: absolute;
+  bottom: 90%;
+  left: 50%;
+  transform: translateX(-50%);
+  color: var(--green);
+  background: var(--surface);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+  line-height: 1.6;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  padding: 2px 6px;
+  box-shadow: 0 3px 9px #24423812;
+  pointer-events: none;
+}
+.float-options {
+  justify-content: space-between;
+  gap: 10px;
+}
+.float-options .scope {
+  flex: 1;
+  min-width: 0;
+  text-overflow: ellipsis;
+  justify-content: flex-end;
+  font-size: 11px;
+}
+.float-options .routing {
+  flex: none;
+  max-width: 58%;
+}
+.float-log .work-step + .work-step {
+  margin-top: 0;
+}
+.work-log .spin {
+  animation: thread-turn 1.6s linear infinite;
+}
+@keyframes thread-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes thread-wink {
+  to {
+    opacity: 0.23;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .work-log .spin,
+  .work-log .work-preview::after {
+    animation: none;
+  }
+  .work-arrow {
+    transition: none;
+  }
+}
+
+.task-tray {
+  position: relative;
+  display: flex;
+  flex: none;
+  z-index: 5;
+  min-width: 0;
+  background: var(--thread-wash);
+}
+.task-tray .work-bar {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  position: static;
+}
+.work-return,
+.work-return button {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 5px;
+}
+.work-return {
+  padding: 3px 8px;
+  flex: 1;
+  color: var(--green);
+}
+.work-return button:first-child {
+  flex: 1;
+  padding: 4px 5px;
+}
+.work-return b,
+.work-return span {
+  font-weight: 500;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.work-return span {
+  color: var(--muted);
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.work-bar + .work-return {
+  flex: none;
+  padding-left: 0;
+}
+.task-tray:has(.work-return) .work-toggle {
+  padding-right: 5px;
+}
+.work-arranged {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  padding: 2px 3px;
+}
+.work-pop .route-hint {
+  padding: 5px 8px;
+  color: var(--green);
+}
+.work-pop .route-person small {
+  white-space: nowrap;
+}
+.work-pop button > span small {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 410px) {
+  .task-tray:has(.work-return) .work-toggle span {
+    display: none;
+  }
+}
+
+.agent-proposal {
+  margin: 5px 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.agent-proposal summary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--green);
+  padding: 8px 9px;
+  cursor: pointer;
+  font-size: 12px;
+}
+.agent-proposal summary::-webkit-details-marker {
+  display: none;
+}
+.agent-proposal summary b {
+  font-weight: 550;
+}
+.agent-proposal summary span {
+  color: var(--body);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+}
+.agent-proposal summary small {
+  font-size: 12px;
+}
+.agent-proposal[open] summary svg:last-child {
+  transform: rotate(180deg);
+}
+.agent-proposal > .ai-draft {
+  margin: 0 4px 4px;
+}

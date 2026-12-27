@@ -121,6 +121,52 @@ export function AssistantSettings({ studio }: Props) {
             onChange={() => set({ ...model, tools: !model.tools })}
           />
         </div>
+        <details className="worker-settings">
+          <summary>主对话与后台分工</summary>
+          <p className="tip">
+            主对话负责协调。写作请求默认交给子对话，同时最多两项。分工、汇总和中途修改方向可能产生多次请求，按服务方规则计费。
+          </p>
+          <label>
+            子对话模型
+            <input
+              className="field"
+              type="text"
+              maxLength={180}
+              value={model.worker ?? ""}
+              onChange={(e) => set({ ...model, worker: e.target.value })}
+              placeholder="留空沿用主对话模型"
+            />
+          </label>
+          <p className="tip">
+            使用相同的服务地址和密钥。主对话和子对话共用你在稿纸上选定的分享范围。
+          </p>
+          <div className="setting-row">
+            <div>
+              <strong>子任务逐项处理</strong>
+              <p className="tip">
+                适合一次只能承担少量工作的模型。主对话仍可接话。
+              </p>
+            </div>
+            <SwitchControl
+              label="子任务逐项处理"
+              on={!!model.sequential}
+              onChange={() => set({ ...model, sequential: !model.sequential })}
+            />
+          </div>
+          <div className="setting-row">
+            <div>
+              <strong>边生成边显示</strong>
+              <p className="tip">
+                需要服务支持流式对话。收到完整回复后才会展示可采纳的草稿。
+              </p>
+            </div>
+            <SwitchControl
+              label="边生成边显示"
+              on={!!model.stream}
+              onChange={() => set({ ...model, stream: !model.stream })}
+            />
+          </div>
+        </details>
         <details
           className="paint-settings"
           open={!!config.painter || undefined}
@@ -144,7 +190,7 @@ export function AssistantSettings({ studio }: Props) {
           </label>
         </details>
         <p className="tip">
-          只在本机记住地址、模型名与工具开关。切换作品或重新保存设置会结束当前对话。
+          只在本机记住地址、模型名与选项。切换作品或重新保存设置会结束当前对话。
         </p>
         {error && (
           <p className="connection-error" role="alert">

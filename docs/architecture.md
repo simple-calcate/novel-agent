@@ -102,11 +102,17 @@ curl -fsS -H 'Content-Type: application/json' -H 'x-yanzhou: 1' \
 
 [成长计数](../crates/engine/src/growth.rs)按本地日期和作品记总量，可在关闭轨迹时独立工作。保存回执到达后延迟刷新摘要，历史日期点开时才查分书明细。`book.desk` 只取近期操作、已保存素材和当前章的末尾片段，避免为填充书房展示区而传输整部作品。书房由[宿主](../web/src/host/studio.ts)挑选两部近作，记住位置关闭时按作品更新时间回退。
 
-[小鹭插件](../crates/assistant/src/lib.rs)提供可枚举工具。`assistant.tools` 和 `assistant.search` 通过装配器注册，模型传输走独立异步命令，等待模型时不占用写作引擎锁。桌面端调用 `assistant_chat`、`assistant_portrait` 和 `assistant_cancel`，网页宿主通过 `POST /api/v1/assistant/chat`、`POST /api/v1/assistant/portrait` 和 `POST /api/v1/assistant/cancel` 提供同样的能力。工具在本轮允许的列表中才可用，前端再次按书稿和分享范围核对。读操作沿用原有书稿接口，提议先进入草稿，作者采纳后才走既有编辑队列。模型返回结果不会因装配计划相同而确定，实际采纳的编辑仍可回放。参见[接入与权限](assistant.md)。
+[小鹭插件](../crates/assistant/src/lib.rs)提供可枚举工具。`assistant.tools` 和 `assistant.search` 通过装配器注册，模型传输走独立异步命令，等待模型时不占用写作引擎锁。桌面端调用 `assistant_chat`、`assistant_stream`、`assistant_portrait` 和 `assistant_cancel`，网页宿主通过 `POST /api/v1/assistant/chat`、`POST /api/v1/assistant/stream`、`POST /api/v1/assistant/portrait` 和 `POST /api/v1/assistant/cancel` 提供同样的能力。工具在本轮允许的列表中才可用，前端再次按书稿和分享范围核对。读操作沿用原有书稿接口，提议先进入草稿，作者采纳后才走既有编辑队列。模型返回结果不会因装配计划相同而确定，实际采纳的编辑仍可回放。参见[接入与权限](assistant.md)。
+
+[主对话](../web/src/plugins/assistant/agents/coordinator.ts)管理提问、规划、子对话和汇总。优先用[本机规则](../web/src/plugins/assistant/agents/plan.ts)分工，可请求模型给出至多三项的受限计划。协调与子任务各有执行名额。每个子任务有独立的查阅结果、提案和取消信号。引导会使旧的执行失效，串行任务只交接前一步的公开结果。可选的[流式传输](../crates/assistant/src/transport/stream.rs)在 Rust 端限长解析 SSE，桌面走通道，网页走逐行 JSON，工具参数在完整校验前不会执行。
+
+[跟进清单](../crates/engine/src/followups.rs)通过 `assistant.followups` 和 `assistant.remember` 读取与提交。数据库[版本 5](../crates/engine/src/migration_5.sql)按作品保存清单，用独立的版本号检测并发冲突，永久删除随作品级联清理。清单不进入稿件编辑队列，也不暴露为模型可调用的工具。
+
+[停笔检查](../web/src/plugins/assistant/follow/pause.ts)在本次对话单独授权，接收编辑器的写入通知。空闲后才比较前后可见正文，等待保存、可见性和可用的子任务名额。检查只发一轮无工具的独立请求。[结果验证](../web/src/plugins/assistant/follow/review.ts)将事项编号映射回本机记录，校验引文和冲突依据。新线索只写入待确认的标题和来源信息。作者继续输入时丢弃旧结果。
 
 [搭档设计](../web/src/plugins/assistant/portrait/designer.ts)在对话入口区分写作、试装和本机操作。形象设计复用文字模型，单独发出没有工具、写作历史或读稿权限的请求。模型只提供[造型字段](../web/src/plugins/assistant/portrait/profile.ts)，前端校验枚举值、颜色与文字长度，用预先实现的矢量部件组合动作。绘图使用同一服务的独立接口，仅读取返回的 `b64_json` 并生成本机缩略图，不跟随图片链接。书中人通过当前作品的人物卡和随文定义提取，作品标识由本机指定。收藏与当前搭档按书房存放，书中人的造型另按作品区分。试装、收藏和换上不进入编辑队列。
 
-[桌面悬浮窗](../crates/desktop/src/companion.rs)使用单独的 `egret.html` 入口，按需创建。普通命令限定在 `main` 窗口。悬浮窗通过 `companion_control` 控制自己的展开、收起、拖动和关闭，也可请求提问、停止、换上或回到稿纸。[主窗口](../web/src/plugins/assistant/Desktop.ts)向小窗推送书名、模型名、授权摘要、当前搭档与动作、最近五轮对话、造型预览和建议数量。它检查会话、分享范围和界面状态后才受理提问。换上或追改旧造型时，小窗只能指定最近五轮里已有的预览编号，主窗口核对后取回对应造型。密钥、未提交的建议修改、编辑队列和采纳操作都留在主窗口。切换作品、重新配置服务和改变授权会更新会话标记。
+[桌面悬浮窗](../crates/desktop/src/companion.rs)使用单独的 `egret.html` 入口，按需创建。普通命令限定在 `main` 窗口。悬浮窗通过 `companion_control` 控制自己的展开、收起、拖动和关闭，也可请求提问、停止、换上或回到稿纸。[主窗口](../web/src/plugins/assistant/Desktop.ts)向小窗推送书名、模型名、授权摘要、当前搭档与动作、最近五轮对话、正在处理的任务、造型预览和建议数量。它检查会话、分享范围和界面状态后才受理提问。换上或追改旧造型时，小窗只能指定最近五轮里已有的预览编号，主窗口核对后取回对应造型。密钥、未提交的建议修改、编辑队列和采纳操作都留在主窗口。切换作品、重新配置服务和改变授权会更新会话标记。
 
 在独立 Linux 测试桌面上设置 `YANZHOU_TEST_FLOAT=1` 运行 [原生测试](../scripts/native-smoke.mjs)，会启动本机模拟服务，核对主窗口最小化时的问答、悬浮窗访问限制、追改旧造型、生成插画、两窗同步、返回时的原草稿和退出行为。另设 `YANZHOU_TEST_CLIPBOARD=1` 可以测试系统剪贴板。
 

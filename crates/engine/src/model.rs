@@ -457,3 +457,41 @@ record!(Restore {
     details: Details,
     recording: bool
 });
+
+/// Book-scoped creative commitments. No credentials, model transcripts,
+/// manuscript extracts or review permissions are stored here.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum FollowKind {
+    Person,
+    Place,
+    Event,
+    Thread,
+    Setting,
+    Other,
+}
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum FollowStatus {
+    Open,
+    Suggested,
+    Later,
+    Done,
+}
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum FollowSource {
+    Author,
+    Story,
+}
+record!(FollowItem {
+    id: String,
+    text: String,
+    kind: FollowKind,
+    status: FollowStatus,
+    source: FollowSource,
+    chapter: String,
+    created_at: u64,
+});
+record!(FollowList {generation: u64,items: Vec<FollowItem>});
+record!(FollowCommit {id:String,generation: u64,items: Vec<FollowItem>});

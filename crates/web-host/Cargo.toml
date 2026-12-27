@@ -14,4 +14,5 @@ tokio = { workspace = true, features = ["fs"] }
 tokio-util = { version = "0.7", features = ["io"] }
 tempfile.workspace = true
 axum = "0.8"
+futures-util = { version = "0.3", default-features = false }
 tower-http = { version = "0.6", features = ["fs", "set-header"] }

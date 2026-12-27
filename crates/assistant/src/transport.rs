@@ -10,6 +10,7 @@ use std::{
 };
 use tokio::sync::oneshot;
 
+mod stream;
 type Failure = &'static str;
 const LIMIT: usize = 512 * 1024;
 const INVALID: Failure = "模型返回的数据不符合对话格式，请检查模型名称和接口地址。";
@@ -135,13 +136,15 @@ fn client() -> Result<&'static Client, Failure> {
         .as_ref()
         .map_err(|e| *e)
 }
-async fn deliver(req: Chat) -> Result<Message, Failure> {
+type Progress<'a> = &'a (dyn Fn(String) -> Result<(), Failure> + Sync);
+async fn deliver(req: Chat, progress: Option<Progress<'_>>) -> Result<Message, Failure> {
     let endpoint = url(&req.endpoint)?;
     validate(&req.model, &req.key)?;
     if req.messages.is_empty() || req.messages.len() > 72 {
         return Err(LARGE);
     }
-    let mut payload = json!({"model":req.model.trim(),"messages":req.messages,"stream":false});
+    let mut payload =
+        json!({"model":req.model.trim(),"messages":req.messages,"stream":progress.is_some()});
     let tools: Vec<_> = catalog()
         .into_iter()
         .filter(|t| req.tools.contains(&t.name))
@@ -150,7 +153,25 @@ async fn deliver(req: Chat) -> Result<Message, Failure> {
     if !tools.is_empty() {
         payload["tools"] = Value::Array(tools)
     }
-    let bytes = submit(endpoint, &req.key, payload, !req.tools.is_empty(), LIMIT).await?;
+    let reply = submit(endpoint, &req.key, payload, !req.tools.is_empty()).await?;
+    if let Some(send) = progress
+        && reply
+            .headers()
+            .get("content-type")
+            .and_then(|s| s.to_str().ok())
+            .is_some_and(|s| {
+                s.split(';')
+                    .next()
+                    .unwrap_or("")
+                    .trim()
+                    .eq_ignore_ascii_case("text/event-stream")
+            })
+    {
+        return stream::read(reply, &req.tools, send).await;
+    }
+    // Some providers ignore stream=true and reply with a regular completion.
+    // Accept that response in place, without billing the author a second time.
+    let bytes = collect(reply, LIMIT).await?;
     decode(&bytes, &req.tools)
 }
 
@@ -169,8 +190,7 @@ async fn submit(
     key: &str,
     payload: Value,
     tools: bool,
-    limit: usize,
-) -> Result<Vec<u8>, Failure> {
+) -> Result<reqwest::Response, Failure> {
     let data = serde_json::to_vec(&payload).map_err(|_| LARGE)?;
     if data.len() > LIMIT {
         return Err(LARGE);
@@ -182,7 +202,7 @@ async fn submit(
     if !key.trim().is_empty() {
         request = request.bearer_auth(key.trim())
     }
-    let mut reply = request.send().await.map_err(|e| {
+    let reply = request.send().await.map_err(|e| {
         if e.is_timeout() {
             "模型响应超时，已停止等待。"
         } else {
@@ -201,6 +221,9 @@ async fn submit(
             _ => "模型服务未完成请求，请检查服务设置后重试。",
         });
     }
+    Ok(reply)
+}
+async fn collect(mut reply: reqwest::Response, limit: usize) -> Result<Vec<u8>, Failure> {
     if reply.content_length().is_some_and(|n| n > limit as u64) {
         return Err(if limit == LIMIT {
             LARGE
@@ -277,7 +300,8 @@ pub async fn portrait(req: Portrait) -> Result<String, Failure> {
     let payload =
         json!({"model":req.model.trim(),"prompt":req.prompt.trim(),"size":"1024x1024","n":1});
     cancellable(req.request_id, async {
-        let bytes = submit(endpoint, &req.key, payload, false, 12 * 1024 * 1024).await?;
+        let reply = submit(endpoint, &req.key, payload, false).await?;
+        let bytes = collect(reply, 12 * 1024 * 1024).await?;
         picture(&bytes)
     })
     .await
@@ -328,7 +352,13 @@ pub fn cancel(id: &str) {
     }
 }
 pub async fn chat(req: Chat) -> Result<Message, Failure> {
-    cancellable(req.request_id.clone(), deliver(req)).await
+    cancellable(req.request_id.clone(), deliver(req, None)).await
+}
+pub async fn chat_stream(
+    req: Chat,
+    send: impl Fn(String) -> Result<(), Failure> + Sync,
+) -> Result<Message, Failure> {
+    cancellable(req.request_id.clone(), deliver(req, Some(&send))).await
 }
 async fn cancellable<T>(
     id: String,

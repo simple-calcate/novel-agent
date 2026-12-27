@@ -19,13 +19,31 @@ import { control, observe, type ConversationView } from "./floating";
 import { Avatar } from "./portrait/Avatar";
 import { original, same } from "./portrait/profile";
 import { Fitting } from "./portrait/Fitting";
+import { TaskTray, WorkLog, RoutePicker } from "./agents/Work";
+import { destination, type Target } from "./agents/routing";
+import type { Mode } from "./agents/plan";
+import { newId } from "../../host/queue";
 import "./float.css";
+import "./follow/follow.css";
+import { followIntent } from "./follow/intent";
 
 function FloatView() {
   const [expanded, expand] = useState(false);
   const [state, apply] = useState<ConversationView>();
   const [text, write] = useState("");
   const [editing, edit] = useState("");
+  const [mode, setMode] = useState<Mode>("auto");
+  const choose = useRef<(() => void) | null>(null);
+  const [target, direct] = useState<Target>();
+  const route = destination(text, state?.active ?? [], mode, target);
+  const tracking =
+    !editing && !target && mode === "auto" ? followIntent(text) : undefined;
+  const guide = (job: Target) => {
+    edit("");
+    setMode("auto");
+    direct(job);
+    input.current?.focus();
+  };
   const base = state?.turns.find((t) => t.id === editing)?.offer;
   const latest = state?.turns.at(-1);
   const [error, fail] = useState("");
@@ -34,7 +52,9 @@ function FloatView() {
   const start = useRef<{ x: number; y: number; dragging: boolean } | undefined>(
     undefined,
   );
-  const inflight = useRef("");
+  const inflight = useRef<
+    { token: string; question: string; fill: boolean } | undefined
+  >(undefined);
   const session = useRef("");
   const failed = () => fail("主窗口没有响应，请回到砚舟。");
   useEffect(() => {
@@ -45,16 +65,23 @@ function FloatView() {
         if (session.current !== view.session) {
           write("");
           edit("");
-          inflight.current = "";
+          inflight.current = undefined;
+          setMode("auto");
+          direct(undefined);
           session.current = view.session;
         }
         const accepted = inflight.current;
-        if (accepted && accepted === view.turns.at(-1)?.question) {
-          write((t) => (t.trim() === accepted ? "" : t));
-          edit("");
-          inflight.current = "";
+        if (accepted && accepted.token === view.received?.token) {
+          if (view.received.ok) {
+            if (accepted.fill)
+              write((t) => (t.trim() === accepted.question ? "" : t));
+            setMode("auto");
+            direct(undefined);
+            edit("");
+            fail("");
+          } else fail("消息没能提交。请核对任务或回到砚舟。");
+          inflight.current = undefined;
         }
-        fail("");
         apply(view);
       },
       failed,
@@ -71,6 +98,7 @@ function FloatView() {
     latest?.note,
     latest?.error,
     latest?.uses.length,
+    latest?.work?.jobs.map((j) => j.phase + "-" + j.guides.length).join(","),
     !!latest?.offer,
     state?.waiting,
   ]);
@@ -118,27 +146,48 @@ function FloatView() {
     s.dragging = true;
     void control("drag").catch(failed);
   };
-  const submit = () => {
+  const submit = (job?: string, chosen?: string) => {
+    const question = (chosen ?? text).trim();
     if (
-      !text.trim() ||
+      !question ||
       !state ||
       state.disabled ||
       state.review ||
-      state.waiting
+      inflight.current
     )
       return;
-    inflight.current = text.trim();
-    const question = inflight.current;
+    const local =
+      tracking &&
+      !(
+        tracking.type === "remember" &&
+        tracking.alsoWork &&
+        state.hasBook &&
+        state.model
+      );
+    if (!job && !editing && !local && route.type === "choose") {
+      choose.current?.();
+      return;
+    }
+    fail("");
+    const token = newId();
     if (editing && !base) {
       edit("");
       fail("这一版已经滑出小窗，请回到砚舟继续改。");
       return;
     }
+    inflight.current = { token, question, fill: !chosen };
     void control("ask", {
       text: question,
+      token,
+      mode: job ? "auto" : mode,
+      job: job ?? target?.job,
       session: state.session,
-      turn: editing || undefined,
-    }).catch(failed);
+      turn: job ? undefined : editing || undefined,
+    }).catch(() => {
+      if (inflight.current?.token !== token) return;
+      inflight.current = undefined;
+      failed();
+    });
   };
   const live = state?.live ?? original;
   useEffect(() => {
@@ -151,7 +200,11 @@ function FloatView() {
         onPointerDown={down}
         onMouseDown={down}
         onPointerMove={move}
-        title={live.name + " · 点一下聊聊，按住拖动"}
+        title={
+          state?.reviewAlert
+            ? state.reviewLabel
+            : live.name + " · 点一下聊聊，按住拖动"
+        }
         aria-label={"展开桌面" + live.name}
         onClick={(e) => {
           if (!start.current?.dragging || !e.detail) change(true);
@@ -159,6 +212,7 @@ function FloatView() {
         }}
       >
         <Avatar p={live} scene={state?.scene} />
+        {state?.reviewAlert && <i className="float-alert" />}
       </button>
     );
   const connected = !!state?.model;
@@ -201,6 +255,37 @@ function FloatView() {
           <X size={16} />
         </button>
       </header>
+      {state?.reviewLabel && (
+        <button
+          type="button"
+          className="follow-status"
+          onClick={() => change(false, true, "follow")}
+        >
+          {state.reviewLabel}
+          <ArrowUpRight size={13} />
+        </button>
+      )}
+      {state && !locked && (
+        <TaskTray
+          entries={state.turns}
+          active={state.active}
+          guide={guide}
+          jump={(id) =>
+            Array.from(
+              scroll.current?.querySelectorAll<HTMLElement>("[data-turn]") ??
+                [],
+            )
+              .find((el) => el.dataset.turn === id)
+              ?.scrollIntoView({ block: "nearest" })
+          }
+          stop={(job) =>
+            void control("stop", {
+              job: job === "*" ? undefined : job,
+              session: state.session,
+            }).catch(failed)
+          }
+        />
+      )}
       <div className="float-log" ref={scroll} role="log" aria-live="polite">
         {state && !state.turns.length && (
           <div className="hello">
@@ -213,18 +298,39 @@ function FloatView() {
           </div>
         )}
         {state?.turns.map((t) => (
-          <section key={t.id}>
+          <section key={t.id} data-turn={t.id}>
             <p className="question">{t.question}</p>
-            {t.uses.map((s, i) => (
-              <small key={i}>{s}</small>
-            ))}
+            {t.work && (
+              <WorkLog
+                work={t.work}
+                guide={(job) =>
+                  locked ? change(false, true, t.id) : guide(job)
+                }
+                stop={(job) =>
+                  void control("stop", { job, session: state.session }).catch(
+                    failed,
+                  )
+                }
+                retry={
+                  locked
+                    ? undefined
+                    : (job) =>
+                        void control("retry", {
+                          job,
+                          session: state.session,
+                        }).catch(failed)
+                }
+                answer={locked ? undefined : submit}
+              />
+            )}
+            {!t.work && t.uses.map((s, i) => <small key={i}>{s}</small>)}
             {t.answer && <p className="answer">{t.answer}</p>}
             {t.note && <p className="answer">{t.note}</p>}
             {t.offer && (
               <Fitting
                 offer={t.offer}
                 worn={same(t.offer.p, live)}
-                locked={state.disabled || state.waiting}
+                locked={state.disabled || state.designing}
                 wear={() =>
                   void control("wear", {
                     turn: t.id,
@@ -235,6 +341,8 @@ function FloatView() {
                   state.review
                     ? undefined
                     : () => {
+                        direct(undefined);
+                        setMode("auto");
                         edit(t.id);
                         input.current?.focus();
                       }
@@ -251,6 +359,16 @@ function FloatView() {
                 <ArrowUpRight size={14} />
               </button>
             )}
+            {t.feedback && <small>{t.feedback}</small>}
+            {t.follow && (
+              <button
+                className="return"
+                type="button"
+                onClick={() => change(false, true, t.id)}
+              >
+                查看创作跟进 <ArrowUpRight size={13} />
+              </button>
+            )}
             {t.error && <p className="warning">{t.error}</p>}
             {!!t.drafts && (
               <button
@@ -262,11 +380,11 @@ function FloatView() {
             )}
           </section>
         ))}
-        {state?.waiting && <small>{live.name}正在想…</small>}
+        {state?.designing && <small>{live.name}正在想…</small>}
         {error && <p className="warning">{error}</p>}
       </div>
       <footer>
-        {state && (!locked || state.waiting) ? (
+        {state && !locked ? (
           <>
             {base ? (
               <button
@@ -282,16 +400,56 @@ function FloatView() {
                 <X size={12} />
               </button>
             ) : (
-              <button
-                className="scope"
-                title="回到稿纸调整授权"
-                onClick={() => change(false, true)}
-              >
-                {connected
-                  ? state.scope + " · " + state.model
-                  : "本机试装 · 回砚舟连接模型"}{" "}
-                <ArrowUpRight size={12} />
-              </button>
+              <div className="float-options">
+                {tracking &&
+                !(
+                  tracking.type === "remember" &&
+                  tracking.alsoWork &&
+                  state.hasBook &&
+                  connected
+                ) ? (
+                  <button
+                    className="link"
+                    type="button"
+                    onClick={() => setMode("talk")}
+                  >
+                    {!state.hasBook
+                      ? "请先打开作品"
+                      : tracking.type === "remember"
+                        ? "记入本书 · 本机"
+                        : "创作跟进"}{" "}
+                    ×
+                  </button>
+                ) : (
+                  connected && (
+                    <RoutePicker
+                      question={text}
+                      request={choose}
+                      compact
+                      route={route}
+                      mode={mode}
+                      target={target}
+                      active={state.active}
+                      change={(mode) => {
+                        setMode(mode);
+                        direct(undefined);
+                        input.current?.focus();
+                      }}
+                      guide={guide}
+                    />
+                  )
+                )}
+                <button
+                  className="scope"
+                  title="回到稿纸调整授权"
+                  onClick={() => change(false, true)}
+                >
+                  {connected
+                    ? state.scope + " · " + state.model
+                    : "本机试装 · 回砚舟连接模型"}{" "}
+                  <ArrowUpRight size={12} />
+                </button>
+              </div>
             )}
             <form
               onSubmit={(e) => {
@@ -323,11 +481,15 @@ function FloatView() {
                   }
                 }}
               />
-              {state?.waiting ? (
+              {state?.waiting && (
                 <button
-                  className="send"
+                  className="ask-stop"
                   type="button"
-                  aria-label="停止回复"
+                  aria-label={
+                    state.active.length > 1 && !state.designing
+                      ? "停止全部任务"
+                      : "停止回复"
+                  }
                   onClick={(e) => {
                     e.preventDefault();
                     void control("stop", { session: state.session }).catch(
@@ -337,16 +499,15 @@ function FloatView() {
                 >
                   <Square size={14} />
                 </button>
-              ) : (
-                <button
-                  className="send"
-                  type="submit"
-                  disabled={!text.trim()}
-                  aria-label="发送问题"
-                >
-                  <ArrowUp size={17} />
-                </button>
               )}
+              <button
+                className="send"
+                type="submit"
+                disabled={!text.trim()}
+                aria-label="发送问题"
+              >
+                <ArrowUp size={17} />
+              </button>
             </form>
           </>
         ) : (

@@ -25,6 +25,19 @@ async fn assistant_chat(
         .map_err(Fault::invalid)
 }
 #[tauri::command]
+async fn assistant_stream(
+    window: WebviewWindow,
+    request: yanzhou_assistant::Chat,
+    chunks: tauri::ipc::Channel<String>,
+) -> Result<yanzhou_assistant::Message> {
+    companion::editor(&window)?;
+    yanzhou_assistant::chat_stream(request, move |delta| {
+        chunks.send(delta).map_err(|_| "对话已关闭。")
+    })
+    .await
+    .map_err(Fault::invalid)
+}
+#[tauri::command]
 async fn assistant_portrait(
     window: WebviewWindow,
     request: yanzhou_assistant::Portrait,
@@ -171,6 +184,7 @@ fn main() {
             save_text,
             save_export,
             assistant_chat,
+            assistant_stream,
             assistant_portrait,
             assistant_cancel
         ])

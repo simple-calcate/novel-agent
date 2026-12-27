@@ -157,8 +157,21 @@ pub async fn companion_control(
         .and_then(|data| data.get("frame"))
         .and_then(|frame| serde_json::from_value(frame.clone()).ok());
     match action.as_str() {
-        "ready" | "stop" => {
-            relay(json!({"type":action,"session":data.and_then(|v|v.get("session").cloned())}))
+        "ready" => relay(json!({"type":"ready"})),
+        "stop" | "retry" => {
+            let data = data.unwrap_or_default();
+            let session = data
+                .get("session")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty() && s.len() <= 90)
+                .ok_or_else(|| Fault::invalid("会话已结束。"))?;
+            let job = data.get("job").and_then(Value::as_str);
+            if job.is_some_and(|s| s.is_empty() || s.len() > 90)
+                || (action == "retry" && job.is_none())
+            {
+                return Err(Fault::invalid("任务已结束。"));
+            }
+            relay(json!({"type":action,"session":session,"job":job}))
         }
         "drag" => window.start_dragging().map_err(failure),
         "open" | "fold" => arrange(&window, action == "open", frame).map_err(failure),
@@ -206,7 +219,19 @@ pub async fn companion_control(
             if turn.is_some_and(|id| id.is_empty() || id.len() > 90) {
                 return Err(Fault::invalid("请重新打开搭档预览。"));
             }
-            relay(json!({"type":"ask","session":id,"text":text,"turn":turn}))
+            let job = data.get("job").and_then(Value::as_str);
+            let token = data.get("token").and_then(Value::as_str);
+            let mode = data.get("mode").and_then(Value::as_str).unwrap_or("auto");
+            if job.is_some_and(|s| s.is_empty() || s.len() > 90)
+                || token.is_some_and(|s| s.len() > 90)
+                || (job.is_some() && turn.is_some())
+                || !matches!(mode, "auto" | "single" | "talk" | "plan")
+            {
+                return Err(Fault::invalid("请核对这次提问的对象。"));
+            }
+            relay(
+                json!({"type":"ask","session":id,"text":text,"turn":turn,"job":job,"mode":mode,"token":token}),
+            )
         }
         _ => Err(Fault::invalid("请回到稿纸进行这项操作。")),
     }

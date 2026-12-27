@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { visibleSource } from "../../editor/notation";
-import { Check, ChevronDown } from "lucide-react";
+import { Check, ChevronDown, FileText } from "lucide-react";
 import { useStudio, type Props } from "../../host/studio";
 import {
   accept,
@@ -15,10 +15,19 @@ export function Draft({
   studio,
   item,
   asNote = false,
-}: Props & { item: Suggestion; asNote?: boolean }) {
+  onResult,
+}: Props & {
+  item: Suggestion;
+  asNote?: boolean;
+  onResult?: (status: string) => void;
+}) {
   const { project, busy } = useStudio(studio);
   const [draft, edit] = useState(item);
-  const [result, setResult] = useState("");
+  const [result, setStatus] = useState("");
+  const setResult = (message: string) => {
+    setStatus(message);
+    onResult?.(message);
+  };
   const { category, original, place } = draft;
   const prose = category === "prose";
   const selected = prose && !asNote && place.from !== place.to;
@@ -135,11 +144,34 @@ export function Draft({
     </div>
   );
 }
+// Keep each editor mounted when folded. A later sibling completion or
+// a new summary must not replace the author's unsaved revisions.
+export function Proposal({ studio, item }: Props & { item: Suggestion }) {
+  const [result, finish] = useState("");
+  if (!item.source) return <Draft studio={studio} item={item} />;
+  return (
+    <details className="agent-proposal">
+      <summary>
+        {result ? <Check size={14} /> : <FileText size={14} />}
+        <b>{item.source}</b>
+        <span>{result || item.title}</span>
+        <small>{result ? "已处理" : "看草稿"}</small>
+        <ChevronDown size={13} />
+      </summary>
+      <Draft studio={studio} item={item} onResult={finish} />
+    </details>
+  );
+}
 export function Answer({
   studio,
   content,
   place,
-}: Props & { content: string; place?: Place }) {
+  follow,
+}: Props & {
+  content: string;
+  place?: Place;
+  follow?: (text: string) => void;
+}) {
   const [kind, choose] = useState<Suggestion["category"] | "note">();
   return (
     <div className="ai-answer">
@@ -167,6 +199,9 @@ export function Answer({
             </summary>
             <div className="chips">
               <button onClick={() => choose("note")}>随文思路</button>
+              {follow && (
+                <button onClick={() => follow(content)}>记入跟进</button>
+              )}
               {(Object.keys(categories) as Suggestion["category"][]).map(
                 (k) => (
                   <button onClick={() => choose(k)} key={k}>

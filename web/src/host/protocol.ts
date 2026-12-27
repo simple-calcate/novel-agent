@@ -173,6 +173,28 @@ export type FirstPage = {
   recording: boolean;
   title: string;
 };
+export type FollowCommit = {
+  generation: number;
+  id: string;
+  items: Array<FollowItem>;
+};
+export type FollowItem = {
+  chapter: string;
+  createdAt: number;
+  id: string;
+  kind: FollowKind;
+  source: FollowSource;
+  status: FollowStatus;
+  text: string;
+};
+export type FollowKind =
+  "person" | "place" | "event" | "thread" | "setting" | "other";
+export type FollowList = {
+  generation: number;
+  items: Array<FollowItem>;
+};
+export type FollowSource = "author" | "story";
+export type FollowStatus = "open" | "suggested" | "later" | "done";
 export type Gesture =
   | "open"
   | "leave"
@@ -538,6 +560,8 @@ export type Version = {
   revision: number;
 };
 export interface Methods {
+  "assistant.followups": [Id, FollowList];
+  "assistant.remember": [FollowCommit, FollowList];
   "assistant.search": [AssistantSearch, Array<Passage>];
   "assistant.tools": [Empty, Array<AssistantTool>];
   "book.create": [Create, Project];

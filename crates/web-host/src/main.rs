@@ -45,6 +45,46 @@ async fn assistant_chat(
         Err(text) => failure(Fault::invalid(text)),
     }
 }
+async fn assistant_stream(
+    headers: HeaderMap,
+    Json(request): Json<yanzhou_assistant::Chat>,
+) -> Response {
+    if !accepted(&headers) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    // The adapter bounds the sum of deltas. Drop the upstream request as
+    // soon as the author closes the tab, even if the model is still silent.
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+    tokio::spawn(async move {
+        let updates = tx.clone();
+        let run = yanzhou_assistant::chat_stream(request, move |delta| {
+            updates
+                .send(json!({"delta":delta}).to_string() + "\n")
+                .map_err(|_| "对话已关闭。")
+        });
+        let line = tokio::select! {
+            biased;
+            _=tx.closed()=>return,
+            result=run=>match result{
+                Ok(value)=>json!({"result":value}),
+                Err(text)=>json!({"error":text}),
+            }
+        };
+        let _ = tx.send(line.to_string() + "\n");
+    });
+    let stream = futures_util::stream::unfold(rx, |mut rx| async move {
+        let line = rx.recv().await?;
+        Some((Ok::<_, std::convert::Infallible>(line), rx))
+    });
+    (
+        [
+            (header::CONTENT_TYPE, "application/x-ndjson"),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+        Body::from_stream(stream),
+    )
+        .into_response()
+}
 async fn assistant_portrait(
     headers: HeaderMap,
     Json(request): Json<yanzhou_assistant::Portrait>,
@@ -174,6 +214,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         eprintln!("启动检查失败。{err}");
     }
     let app=Router::new()
+        .route("/api/v1/assistant/stream",post(assistant_stream).layer(DefaultBodyLimit::max(1024*1024)))
         .route("/api/v1/assistant/chat",post(assistant_chat).layer(DefaultBodyLimit::max(1024*1024)))
         .route("/api/v1/assistant/portrait",post(assistant_portrait).layer(DefaultBodyLimit::max(64*1024)))
         .route("/api/v1/assistant/cancel",post(assistant_cancel).layer(DefaultBodyLimit::max(256)))

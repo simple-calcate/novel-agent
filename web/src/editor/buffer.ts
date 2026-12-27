@@ -1,5 +1,10 @@
 import { startCompletion } from "@codemirror/autocomplete";
-import { ChangeSet, EditorState, Transaction } from "@codemirror/state";
+import {
+  ChangeSet,
+  EditorState,
+  Transaction,
+  type Text,
+} from "@codemirror/state";
 import {
   EditorView,
   keymap,
@@ -118,6 +123,15 @@ export class WritingBuffer {
   private history = new Map<string, EditorState>();
   private cachedSize = 0;
   private listeners = new Set<() => void>();
+  private written = new Set<
+    (before: Text, after: Text, head: number) => void
+  >();
+  onWritten(listener: (before: Text, after: Text, head: number) => void) {
+    this.written.add(listener);
+    return () => {
+      this.written.delete(listener);
+    };
+  }
   private metrics = blank;
   private composing?: Composition;
   private finishTimer?: ReturnType<typeof setTimeout>;
@@ -179,6 +193,9 @@ export class WritingBuffer {
       after: selected(after),
     });
     this.updateStats(after, this.metrics.words + diff);
+    this.written.forEach((fn) =>
+      fn(before.doc, after.doc, after.selection.main.head),
+    );
   }
   private update(update: ViewUpdate) {
     if (update.docChanged) {

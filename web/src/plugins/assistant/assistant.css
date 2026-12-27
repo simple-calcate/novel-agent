@@ -694,11 +694,13 @@
     min-height: 96px;
   }
 }
+.worker-settings summary,
 .paint-settings summary {
   cursor: pointer;
   color: var(--green);
   font-size: 13px;
 }
+.worker-settings p,
 .paint-settings p {
   margin: 8px 0;
 }

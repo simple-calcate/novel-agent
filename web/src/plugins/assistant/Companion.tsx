@@ -13,9 +13,17 @@ const clamp = (n: number) => Math.max(0, Math.min(1, n));
 export function Perch({
   studio,
   busy,
+  note,
+  visit,
   p,
   scene,
-}: Props & { busy: boolean; p: Profile; scene: Scene }) {
+}: Props & {
+  busy: boolean;
+  note?: string;
+  visit?: () => void;
+  p: Profile;
+  scene: Scene;
+}) {
   const { prefs, page, focus, reading, panel, modal, assistantOpen, floating } =
     useStudio(studio);
   const storage = studio.prefKey + ":perch";
@@ -118,16 +126,19 @@ export function Perch({
       }}
       aria-label={p.name + "写作助手"}
       title={studio.commandTitle(
-        busy ? p.name + "正在思考" : "和" + p.name + "聊聊 · 可拖动",
+        note ?? (busy ? p.name + "正在思考" : "和" + p.name + "聊聊 · 可拖动"),
         "assistant",
       )}
       onClick={(e) => {
-        if (!start.current?.moving || e.detail === 0) studio.assistant(true);
+        if (!start.current?.moving || e.detail === 0) {
+          visit?.();
+          studio.assistant(true);
+        }
         start.current = undefined;
       }}
     >
       <Avatar p={p} scene={scene} />
-      {busy && <i />}
+      {note ? <span className="pet-notice">{note}</span> : busy && <i />}
     </button>
   );
 }

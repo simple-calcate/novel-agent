@@ -31,7 +31,7 @@ pub(crate) fn init(db: &mut Connection) -> Result<()> {
     let version: i64 = tx.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     match version {
         0 => tx.execute_batch(include_str!("schema.sql"))?,
-        1..=4 => (),
+        1..=5 => (),
         _ => {
             return Err(Fault::new(
                 "schema",
@@ -48,6 +48,9 @@ pub(crate) fn init(db: &mut Connection) -> Result<()> {
     }
     if version < 4 {
         tx.execute_batch(include_str!("migration_4.sql"))?;
+    }
+    if version < 5 {
+        tx.execute_batch(include_str!("migration_5.sql"))?;
     }
     tx.commit()?;
     Ok(())

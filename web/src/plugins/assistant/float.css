@@ -273,3 +273,23 @@ textarea {
 .float-log .try-on p {
   white-space: normal;
 }
+
+.bird {
+  position: relative;
+}
+.float-alert {
+  width: 10px;
+  height: 10px;
+  position: absolute;
+  top: 7px;
+  right: 9px;
+  background: #2c8268;
+  border: 2px solid #fffefa;
+  border-radius: 50%;
+  pointer-events: none;
+}
+.float-options .link {
+  font-size: 12px;
+  flex: none;
+  color: var(--green);
+}
