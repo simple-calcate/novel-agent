@@ -11,6 +11,7 @@ pub mod model;
 pub mod notation;
 pub mod output;
 mod projection;
+mod publication;
 pub mod reducer;
 mod reflections;
 pub mod registry;
@@ -147,6 +148,7 @@ pub fn builtins() -> Registry {
                 b.query("history.list", journal::history)?;
                 b.query("history.replay", journal::replay)?;
                 b.query("history.inspect", journal::inspect)?;
+                b.query("history.passage", journal::passage)?;
                 b.query("history.export", journal::export)
             },
         ),
@@ -204,6 +206,21 @@ pub fn builtins() -> Registry {
                 b.query("growth.day", growth::day)?;
                 b.route("growth.configure", |ctx, input| {
                     growth::configure(&mut ctx.db, input)
+                })
+            },
+        ),
+        api,
+    );
+    reg.register(
+        Module::new(
+            Manifest::new("publication", "章节发布")
+                .depends("manuscript", "^1")
+                .asks("api.register"),
+            |b| {
+                b.query("publication.prepare", publication::prepare)?;
+                b.query("publication.list", publication::list)?;
+                b.route("publication.mark", |ctx, input| {
+                    publication::mark(&mut ctx.db, input)
                 })
             },
         ),

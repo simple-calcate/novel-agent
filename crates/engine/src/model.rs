@@ -352,6 +352,46 @@ record!(Desk {
     materials: BTreeMap<String, String>,
     last_action: String,
 });
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum Typesetting {
+    Original,
+    Indented,
+    Compact,
+    Spaced,
+}
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum PublicationStage {
+    Planned,
+    Submitted,
+    Published,
+}
+record!(ProofRequest {
+    id: String,
+    chapter: String,
+    revision: u64,
+    typesetting: Typesetting,
+    drop_number: bool,
+});
+record!(ChapterProof {
+    title: String,
+    body: String,
+    words: u32,
+    hidden: u32,
+    can_drop_number: bool,
+    digest: String,
+});
+record!(PublicationReceipt {
+    chapter: String, destination: String, stage: PublicationStage, planned_at: Option<u64>,
+    marked_at: u64, digest: String, token: String,
+    typesetting: Typesetting, drop_number: bool,
+});
+record!(PublicationChange {
+    request: ProofRequest, destination: String, stage: Option<PublicationStage>,
+    planned_at: Option<u64>, digest: String, previous: Option<String>,
+});
+record!(Publications { items: Vec<PublicationReceipt> });
 record!(GrowthDate { day: String });
 record!(DayReport { day: String, by_book: BTreeMap<String, u64> });
 record!(GrowthDay {
@@ -380,6 +420,15 @@ record!(Replay {
     seq: u64
 });
 record!(Inspect {id: String, seq: u64, filter: Option<HistoryFilter>});
+record!(PassageLine {
+    line: u32,
+    text: String,
+    truncated: bool
+});
+record!(HistoryPassage {
+    chapter: String, title: String, selected: Option<u32>, lines: Vec<PassageLine>,
+    material: Option<PassageLine>, material_title: Option<String>
+});
 record!(Review {
     snapshot: Snapshot, item: HistoryItem, step: Option<Step>,
     previous: Option<u64>, next: Option<u64>

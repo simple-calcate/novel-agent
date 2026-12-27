@@ -1,5 +1,4 @@
 import "./desk.css";
-import { GrowthStrip } from "./Growth";
 import { call, explain, RpcError } from "../host/bridge";
 import { useEffect, useState } from "react";
 import {
@@ -82,7 +81,7 @@ const actions = [
   ["time", "时间线", Waypoints],
   ["history", "创作轨迹", History],
 ] as const;
-function DeskPage({ studio, book }: Props & { book?: Summary }) {
+export function useDesk(studio: Props["studio"], book?: Summary) {
   const [desk, setDesk] = useState<Desk>();
   const { busy } = useStudio(studio);
   useEffect(() => {
@@ -112,6 +111,10 @@ function DeskPage({ studio, book }: Props & { book?: Summary }) {
       mounted = false;
     };
   }, [book, studio, busy]);
+  return desk;
+}
+function DeskPage({ studio, book }: Props & { book?: Summary }) {
+  const desk = useDesk(studio, book);
   const copy = book?.details.synopsis.trim() || desk?.excerpt;
   const info = (kind: (typeof actions)[number][0]) => {
     if (kind === "write") return book?.lastChapter ?? "第一章";
@@ -186,9 +189,7 @@ function DeskPage({ studio, book }: Props & { book?: Summary }) {
 function DeskBooks({ studio }: Props) {
   useStudio(studio);
   const recent = studio.recentBooks();
-  const latest = recent[0];
-  const [choice, choose] = useState("");
-  const book = recent.find((b) => b.id === choice) ?? latest;
+  const book = studio.deskBook();
   return (
     <>
       <div className="desk-date">
@@ -200,7 +201,7 @@ function DeskBooks({ studio }: Props) {
                 key={b.id}
                 title={b.details.title}
                 aria-pressed={book?.id === b.id}
-                onClick={() => choose(b.id)}
+                onClick={() => studio.update({ deskId: b.id })}
               >
                 {b.details.title}
               </button>
@@ -215,7 +216,6 @@ function DeskBooks({ studio }: Props) {
         </time>
       </div>
       <DeskPage key={book?.id} studio={studio} book={book} />
-      <GrowthStrip studio={studio} />
     </>
   );
 }
@@ -326,19 +326,28 @@ export function Library({
     );
   return (
     <section className="library">
-      <DeskBooks studio={studio} />
+      {page !== "shelf" && <DeskBooks studio={studio} />}
       <section className="shelf-drawer">
         <div className="shelf-rail">
-          <button
-            className="shelf-toggle"
-            aria-expanded={expanded}
-            aria-controls="all-books"
-            onClick={() => expand(!expanded)}
-          >
-            <LibraryBig size={17} />
-            全部作品 <small>{list.length}</small>
-            <ChevronDown size={15} />
-          </button>
+          {page === "shelf" ? (
+            <button
+              className="btn small"
+              onClick={() => void studio.go("library")}
+            >
+              返回书房
+            </button>
+          ) : (
+            <button
+              className="shelf-toggle"
+              aria-expanded={expanded}
+              aria-controls="all-books"
+              onClick={() => expand(!expanded)}
+            >
+              <LibraryBig size={17} />
+              全部作品 <small>{list.length}</small>
+              <ChevronDown size={15} />
+            </button>
+          )}
           <span className="spacer" />
           <ImportButton studio={studio} className="btn small" />
           <button
@@ -349,7 +358,7 @@ export function Library({
             新建作品
           </button>
         </div>
-        {expanded && (
+        {(expanded || page === "shelf") && (
           <div id="all-books">
             <div className="section-heading library-heading">
               <Title count={list.filter((b) => b.origin !== "sample").length}>

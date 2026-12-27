@@ -92,7 +92,14 @@ async function open() {
     capabilities: { alwaysMatch: settings },
   });
   session = "/session/" + result.sessionId;
+  await bySelector(".lake-write");
+  await until(() => script('return !document.querySelector("#boot-screen")'));
+  await snap("native-lake");
+  await click(".lake-write");
   await bySelector(".cm-content");
+  await until(() =>
+    script('return document.activeElement.matches(".cm-content")'),
+  );
   assert.equal(await script("return location.protocol"), "tauri:");
   assert.equal(
     await script("return typeof window.__TAURI_INTERNALS__"),
@@ -106,7 +113,7 @@ async function close() {
 }
 // Only on a dedicated virtual display: this interacts with its real clipboard.
 async function clipboardSmoke(passage) {
-  await click(".desk-actions .primary");
+  await click(".lake-write");
   await until(() =>
     script('return document.activeElement.matches(".cm-content")'),
   );
@@ -219,9 +226,24 @@ async function cleanupSmoke() {
   const bird = await detach(main);
   await activate(bird);
   await click(".bird");
-  await click('button[aria-label="结束桌面悬浮"]');
+  try {
+    await click('button[aria-label="结束桌面悬浮"]');
+  } catch (error) {
+    // WebKit can remove the target window before acknowledging this click.
+    // Only accept that race if the original editor is the sole survivor.
+    if (!(
+      error instanceof Error &&
+      error.message.includes('"error":"no such window"')
+    ))
+      throw error;
+    assert.deepEqual(await handles(), [main]);
+  }
   await activate(main);
   await until(async () => (await handles()).length === 1);
+  assert.deepEqual(await handles(), [main]);
+  await until(() =>
+    script('return document.querySelector(".cm-content")?.isContentEditable'),
+  );
   await click(".perch");
   await detach(main);
   const children = (
@@ -362,10 +384,10 @@ async function modelSmoke() {
     await snap("native-growth");
     await click('.growth-dialog button[aria-label="关闭"]');
     await click(".to-library");
-    await bySelector(".desk-actions");
+    await bySelector(".lake-compass");
     await until(() =>
       script(
-        'return document.querySelector(".desk-actions").innerText.includes("临水")',
+        'return document.querySelector(".lake-compass").textContent.includes("临水")',
       ),
     );
     await snap("native-desk");
@@ -474,17 +496,83 @@ try {
     passage,
   );
   await key("Escape");
+  await click(".publish-trigger");
+  await bySelector(".proof-paper[aria-busy=false]");
+  assert.equal(
+    await script(
+      'return document.querySelector(".proof-paper p").textContent.trim()',
+    ),
+    passage,
+  );
+  await click(".platform-tabs button:nth-child(2)");
+  await until(() =>
+    script(
+      'return document.querySelector(".platform-tabs button[aria-pressed=true]")?.textContent === "番茄小说"',
+    ),
+  );
+  if (process.env.YANZHOU_TEST_CLIPBOARD === "1") {
+    await click(".copy-pair .primary");
+    await until(() =>
+      script(
+        'return document.querySelector("dialog")?.innerText.includes("纯正文已复制")',
+      ),
+    );
+  }
+  await script(
+    'const s=document.querySelector(".receipt-form select");s.value="submitted";s.dispatchEvent(new Event("change",{bubbles:true}))',
+  );
+  await click(".receipt-form .btn");
+  await until(() =>
+    script(
+      'return document.querySelector(".receipt-line span")?.textContent==="已提交"',
+    ),
+  );
+  await click(".platform-tabs button:first-child");
+  await until(() =>
+    script(
+      'return document.querySelector(".receipt-line span")?.textContent==="待发布"',
+    ),
+  );
+  await click(".platform-tabs button:nth-child(2)");
+  await until(() =>
+    script(
+      'return document.querySelector(".receipt-line span")?.textContent==="已提交"',
+    ),
+  );
+  if (output) {
+    await script(
+      "window.didPaint = false; requestAnimationFrame(()=> requestAnimationFrame(()=> window.didPaint=true))",
+    );
+    await until(() => script("return window.didPaint"));
+  }
+  await snap("native-fanqie");
+  await click('.publish-dialog button[aria-label="关闭"]');
   await bySelector(".writer-switch");
   await click(".writer-switch");
-  await bySelector(".folio-paper");
+  await bySelector("html[data-interface=studio] .writer");
   assert.equal(await text(), source);
   await click('button[aria-label="切换界面"]');
   await bySelector(".writer-top");
   await click(".to-library");
-  await bySelector(".hero");
+  await bySelector(".lake-compass");
   await close();
   await open();
   assert.equal(await text(), source);
+  await click(".publish-trigger");
+  await until(() =>
+    script(
+      'return document.querySelector(".platform-tabs button[aria-pressed=true]")?.textContent === "番茄小说"',
+    ),
+  );
+  await until(() =>
+    script(
+      'return document.querySelector(".receipt-line span")?.textContent==="已提交"',
+    ),
+  );
+  await click('.publish-dialog button[aria-label="关闭"]');
+  await until(() =>
+    script('return document.activeElement.matches(".cm-content")'),
+  );
   assert.ok(
     await script("return document.activeElement.matches('.cm-content')"),
   );
@@ -502,7 +590,7 @@ try {
   if (process.env.YANZHOU_TEST_CLIPBOARD === "1") await clipboardSmoke(passage);
   if (process.env.YANZHOU_TEST_FLOAT === "1") await cleanupSmoke();
   console.log(
-    "Native IPC, blank first page, inline comments, clean preview, UI swap, save, resume, model calls, proposed drafts, growth and recent desk passed.",
+    "Native IPC, lake start, channel-specific publishing records, blank first page, inline comments, clean preview, UI swap, save, resume, model calls, proposed drafts, growth and recent desk passed.",
   );
 } finally {
   if (session) await close().catch(() => {});

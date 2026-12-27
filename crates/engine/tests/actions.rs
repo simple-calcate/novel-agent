@@ -176,7 +176,7 @@ fn old_libraries_are_indexed_once_without_rewriting_manuscripts() {
     drop(e);
     rusqlite::Connection::open(dir.path().join("studio.sqlite3"))
         .unwrap()
-        .execute_batch("DROP TABLE daily_words; DROP TABLE activities; PRAGMA user_version=2;")
+        .execute_batch("DROP TABLE publications; DROP TABLE daily_words; DROP TABLE activities; PRAGMA user_version=2;")
         .unwrap();
     for _ in 0..2 {
         let mut e = Engine::open(dir.path()).unwrap();

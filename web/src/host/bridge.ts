@@ -153,3 +153,28 @@ export async function saveExport(
     throw Error("下载不完整，请重新导出。");
   return download(name, blob);
 }
+
+/** Plain text only, including on WebKit where a modal makes body inert. */
+export async function copyPlain(text: string) {
+  if (navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return;
+    } catch {
+      // A WebView may implement Clipboard but deny asynchronous access.
+    }
+  }
+  const focused = document.activeElement;
+  const field = document.createElement("textarea");
+  field.value = text;
+  field.style.cssText = "position:fixed;left:-200vw;top:0";
+  (document.querySelector("dialog[open]") ?? document.body).append(field);
+  try {
+    field.select();
+    if (!document.execCommand("copy"))
+      throw Error("无法访问剪贴板，请选中正文手动复制。");
+  } finally {
+    field.remove();
+    if (focused instanceof HTMLElement) focused.focus({ preventScroll: true });
+  }
+}

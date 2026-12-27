@@ -44,6 +44,7 @@ import {
 import { humanDate, number } from "../host/text";
 import { Dialog, Empty, IconButton } from "./ui";
 import { Title } from "./Library";
+import { PassagePreview } from "./PassagePreview";
 import { definition, visibleSource } from "../editor/notation";
 import { newId } from "../host/queue";
 import { chord, matchCommand } from "../host/shortcuts";
@@ -131,7 +132,7 @@ export function AllCards({ studio }: Props) {
   const [cards, setCards] = useState<CardEntry[]>([]);
   const [category, filter] = useState("");
   const [project, choose] = useState(
-    () => studio.lastBook()?.id ?? books.find((b) => !b.trashed)?.id ?? "",
+    () => studio.deskBook()?.id ?? books.find((b) => !b.trashed)?.id ?? "",
   );
   const [notes, showNotes] = useState<IndexedNote[]>([]);
   const [limit, expand] = useState(50);
@@ -197,7 +198,10 @@ export function AllCards({ studio }: Props) {
             className="select"
             aria-label="按作品筛选"
             value={project}
-            onChange={(e) => choose(e.target.value)}
+            onChange={(e) => {
+              choose(e.target.value);
+              if (e.target.value) studio.update({ deskId: e.target.value });
+            }}
           >
             <option value="">全部作品</option>
             {books
@@ -729,7 +733,7 @@ export function HistoryPage({ studio }: Props) {
   const { books, historyId } = useStudio(studio);
   const options = books.filter((b) => !b.trashed);
   const book =
-    options.find((b) => b.id === historyId) ?? studio.lastBook() ?? options[0];
+    options.find((b) => b.id === historyId) ?? studio.deskBook() ?? options[0];
   return (
     <section className="secondary-page history-page">
       <div className="section-heading">
@@ -739,7 +743,12 @@ export function HistoryPage({ studio }: Props) {
             className="select"
             aria-label="查看作品轨迹"
             value={book.id}
-            onChange={(e) => studio.update({ historyId: e.target.value })}
+            onChange={(e) =>
+              studio.update({
+                historyId: e.target.value,
+                deskId: e.target.value,
+              })
+            }
           >
             {options.map((b) => (
               <option key={b.id} value={b.id}>
@@ -813,6 +822,22 @@ export function Timeline({
   const version = useRef(0);
   const { id, revision } = bookVersion(book);
   const source = id + ":" + filter;
+  const [chosen, pick] = useState<number>();
+  const [wide, setWide] = useState(
+    () => matchMedia("(min-width: 860px)").matches,
+  );
+  useEffect(() => {
+    if (compact) return;
+    const mq = matchMedia("(min-width: 860px)");
+    const sync = () => setWide(mq.matches);
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, [compact]);
+  const split =
+    wide &&
+    !compact &&
+    studio.get().prefs.view === "lake" &&
+    filter !== "edits";
   useEffect(() => {
     version.current++;
     setBusy(false);
@@ -860,6 +885,9 @@ export function Timeline({
   };
   const current = history.source === source;
   const items = current ? history.items : [];
+  const selected = split
+    ? (items.find((i) => i.seq === chosen) ?? items[0])
+    : undefined;
   return (
     <div className={"timeline" + (compact ? " panel-content" : "")}>
       <div className="tracking-summary">
@@ -933,66 +961,95 @@ export function Timeline({
               />
             )}
           </div>
-          <div className="timeline-items" aria-busy={!current || busy}>
-            {items.map((item, i) => {
-              const d = new Date(item.savedAt);
-              const a = item.activity;
-              const meta = a
-                ? [
-                    a.chapterTitle,
-                    a.line ? "第 " + a.line + " 段" : null,
-                    a.delta
-                      ? (a.delta > 0 ? "+" : "") + number(a.delta) + " 字"
-                      : null,
-                    a.endedAt - a.startedAt >= 60000
-                      ? Math.ceil((a.endedAt - a.startedAt) / 60000) + " 分钟"
-                      : null,
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")
-                : "";
-              const first =
-                !i ||
-                new Date(items[i - 1].savedAt).toDateString() !==
-                  d.toDateString();
-              return (
-                <div key={a?.first ?? item.seq}>
-                  {first && <h4>{eventDate.format(d)}</h4>}
-                  <button
-                    className={"event-row event-" + item.kind}
-                    title={item.description}
-                    onClick={() =>
-                      studio.show({
-                        type: "replay",
-                        book,
-                        seq: item.seq,
-                        filter,
-                      })
-                    }
-                  >
-                    <time>{eventClock.format(d)}</time>
-                    <i />
-                    <span className="action-copy">
-                      <strong>{item.description}</strong>
-                      {a?.excerpt && <em>{a.excerpt}</em>}
-                      {meta && <small>{meta}</small>}
-                    </span>
-                    <ChevronRight size={14} />
-                  </button>
-                </div>
-              );
-            })}
-            {current && !items.length && (
-              <p className="tip">这里还没有记录，可切换到「创作过程」查看。</p>
-            )}
-            {current && history.more && (
-              <button
-                className="btn small more"
-                disabled={busy}
-                onClick={() => void more()}
-              >
-                {busy ? "读取中…" : "查看更早的轨迹"}
-              </button>
+          <div className={split ? "passage-layout" : undefined}>
+            <div className="timeline-items" aria-busy={!current || busy}>
+              {items.map((item, i) => {
+                const d = new Date(item.savedAt);
+                const a = item.activity;
+                const meta = a
+                  ? [
+                      a.chapterTitle,
+                      a.line ? "第 " + a.line + " 段" : null,
+                      a.delta
+                        ? (a.delta > 0 ? "+" : "") + number(a.delta) + " 字"
+                        : null,
+                      a.endedAt - a.startedAt >= 60000
+                        ? Math.ceil((a.endedAt - a.startedAt) / 60000) + " 分钟"
+                        : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")
+                  : "";
+                const first =
+                  !i ||
+                  new Date(items[i - 1].savedAt).toDateString() !==
+                    d.toDateString();
+                return (
+                  <div key={a?.first ?? item.seq}>
+                    {first && <h4>{eventDate.format(d)}</h4>}
+                    <button
+                      className={"event-row event-" + item.kind}
+                      title={item.description}
+                      aria-pressed={split ? item === selected : undefined}
+                      onKeyDown={(e) => {
+                        if (!split || !["ArrowUp", "ArrowDown"].includes(e.key))
+                          return;
+                        e.preventDefault();
+                        const row = e.currentTarget.parentElement;
+                        const target = (
+                          e.key === "ArrowUp"
+                            ? row?.previousElementSibling
+                            : row?.nextElementSibling
+                        )?.querySelector<HTMLButtonElement>(".event-row");
+                        target?.focus();
+                        target?.click();
+                      }}
+                      onClick={() =>
+                        split
+                          ? pick(item.seq)
+                          : studio.show({
+                              type: "replay",
+                              book,
+                              seq: item.seq,
+                              filter,
+                            })
+                      }
+                    >
+                      <time>{eventClock.format(d)}</time>
+                      <i />
+                      <span className="action-copy">
+                        <strong>{item.description}</strong>
+                        {a?.excerpt && <em>{a.excerpt}</em>}
+                        {meta && <small>{meta}</small>}
+                      </span>
+                      <ChevronRight size={14} />
+                    </button>
+                  </div>
+                );
+              })}
+              {current && !items.length && (
+                <p className="tip">
+                  这里还没有记录，可切换到「创作过程」查看。
+                </p>
+              )}
+              {current && history.more && (
+                <button
+                  className="btn small more"
+                  disabled={busy}
+                  onClick={() => void more()}
+                >
+                  {busy ? "读取中…" : "查看更早的轨迹"}
+                </button>
+              )}
+            </div>
+            {selected && (
+              <PassagePreview
+                key={source + ":" + selected.seq}
+                studio={studio}
+                book={book}
+                item={selected}
+                filter={filter}
+              />
             )}
           </div>
         </>

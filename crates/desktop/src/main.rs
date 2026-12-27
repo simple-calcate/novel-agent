@@ -75,6 +75,33 @@ async fn choose(name: String, ext: &str) -> Result<Option<PathBuf>> {
     }
     Ok(Some(path.to_path_buf()))
 }
+fn portal_url(raw: &str) -> Result<tauri::Url> {
+    let invalid = || Fault::invalid("请输入不含账号或密码的 HTTPS 地址。");
+    if raw.len() > 2048 || raw.chars().any(char::is_control) {
+        return Err(invalid());
+    }
+    let url = tauri::Url::parse(raw).map_err(|_| invalid())?;
+    if url.scheme() != "https"
+        || url.host().is_none()
+        || !url.username().is_empty()
+        || url.password().is_some()
+    {
+        return Err(invalid());
+    }
+    Ok(url)
+}
+
+// The author opens the portal in their own browser. It never enters the WebView.
+#[tauri::command]
+async fn open_portal(window: WebviewWindow, address: String) -> Result<()> {
+    companion::editor(&window)?;
+    let url = portal_url(&address)?;
+    tauri::async_runtime::spawn_blocking(move || open::that_detached(url.as_str()))
+        .await
+        .map_err(|_| Fault::new("io", "未能启动浏览器。"))?
+        .map_err(|_| Fault::new("io", "无法打开浏览器，请复制网址后手动进入作家后台。"))
+}
+
 #[tauri::command]
 async fn save_text(window: WebviewWindow, name: String, content: String) -> Result<bool> {
     companion::editor(&window)?;
@@ -130,6 +157,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             companion::companion_control,
             dispatch,
+            open_portal,
             save_text,
             save_export,
             assistant_chat,
@@ -137,4 +165,24 @@ fn main() {
         ])
         .run(tauri::generate_context!())
         .expect("无法启动砚舟窗口");
+}
+
+#[cfg(test)]
+mod portal_tests {
+    use super::portal_url;
+    #[test]
+    fn portal_addresses_are_https_only_and_have_no_credentials() {
+        assert!(portal_url("https://write.qq.com/").is_ok());
+        assert!(portal_url("https://fanqienovel.com/writer/zone").is_ok());
+        for url in [
+            "http://example.org/",
+            "mailto:a@b",
+            "file:///home",
+            "https://a:b@example.org",
+            "https://example.org/\nmore",
+            "",
+        ] {
+            assert!(portal_url(url).is_err());
+        }
+    }
 }

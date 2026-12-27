@@ -1,6 +1,7 @@
 import {
   CircleHelp,
   CalendarDays,
+  Send,
   History,
   Layers,
   LibraryBig,
@@ -19,24 +20,17 @@ import {
   SearchControl,
   ThemeButton,
 } from "../../shared/ui";
-import { Library } from "../../shared/Library";
-import { AllCards, HistoryPage } from "../../shared/Notebook";
+import { destinations, WorkspacePage } from "../../shared/Workspace";
 import { Writer } from "../../editor/Writer";
 import "./studio.css";
-const links = [
-  { name: "我的书房", id: "library", icon: LibraryBig },
-  { name: "作品素材", id: "cards", icon: Lightbulb },
-  { name: "创作轨迹", id: "history", icon: History },
-] as const;
-export function WorkspacePage({
-  studio,
-  compact,
-}: Props & { compact?: boolean }) {
-  const { page } = useStudio(studio);
-  if (page === "cards") return <AllCards studio={studio} />;
-  if (page === "history") return <HistoryPage studio={studio} />;
-  return <Library studio={studio} compact={compact} />;
-}
+const icons = {
+  library: LibraryBig,
+  cards: Lightbulb,
+  history: History,
+  growth: CalendarDays,
+  publish: Send,
+};
+const links = destinations.map((item) => ({ ...item, icon: icons[item.id] }));
 export default function StudioView({ studio }: Props) {
   const { page, prefs, project } = useStudio(studio);
   const [mobile, setMobile] = useState(false);
@@ -89,17 +83,6 @@ export default function StudioView({ studio }: Props) {
           ))}
           <button
             className="nav-link"
-            title="成长记录"
-            onClick={() => {
-              setMobile(false);
-              studio.show({ type: "growth" });
-            }}
-          >
-            <CalendarDays size={18} />
-            <span>成长记录</span>
-          </button>
-          <button
-            className="nav-link"
             title="回收站"
             aria-current={page === "trash" ? "page" : undefined}
             onClick={() => visit("trash")}
@@ -147,7 +130,8 @@ export default function StudioView({ studio }: Props) {
           />
           <div className="crumb">
             <span className="divider" />
-            {links.find((v) => v.id === page)?.name ?? "回收站"}
+            {links.find((v) => v.id === page)?.name ??
+              (page === "shelf" ? "全部作品" : "回收站")}
           </div>
           <span className="spacer" />
           <SearchControl studio={studio} />

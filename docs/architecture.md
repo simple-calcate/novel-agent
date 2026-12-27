@@ -17,13 +17,53 @@
 
 ## 替换界面
 
-在 `web/src/views/<标识>/manifest.ts` 提供一个 [Presentation](../web/src/host/views.ts)。参考[山水书房](../web/src/views/studio/manifest.ts)和[素笺](../web/src/views/folio/manifest.ts)。清单声明唯一 id、名称、描述、api、所需方法名和 load。前端启动时先检查清单，再以稳定次序加载实现。每个实现默认导出接收 `{studio}` 的 React 根组件，可另导出 `Overlay`、`Companion` 和 `shortcut` 接管浮层、助手外观与快捷键。两套内置界面共用助手，切换时保留对话。
+[镜湖](../web/src/views/lake/manifest.ts)、[山水书房](../web/src/views/studio/manifest.ts)和[素笺](../web/src/views/folio/manifest.ts)是三个独立注册的前端。[镜湖书房](../web/src/views/lake/LakeView.tsx)负责封面、环绕入口、最近作品和导航，[镜湖稿纸](../web/src/views/lake/LakeWriter.tsx)负责写作工具与正文的布局。三者复用宿主的保存队列、编辑状态、助手和数据接口。可以在[实操录像](images/lake-demo.mp4)里看到写作中使用的入口如何变化。
 
-通过 `useStudio(studio)` 订阅状态，使用 `studio.switchView(id)` 切换。挂载 [TextSurface](../web/src/editor/Writer.tsx) 或调用 `studio.buffer.attach(element)`，卸载时执行返回的清理函数。切换过程中沿用宿主持有的编辑器和队列。新增渲染器需构建，已装配的界面可以在写作中即时切换。
+**新增整套界面。** 在 `web/src/views/<标识>/manifest.ts` 默认导出一个 [Presentation](../web/src/host/views.ts)。例如，先建立 `web/src/views/shore/manifest.ts`，把下面的 `load` 指向同目录中的 `Shore.tsx`。
+
+```ts
+import { writingMethods, type Presentation } from "../../host/views";
+
+export default {
+  id: "shore",
+  name: "水岸",
+  description: "自定义写作界面",
+  api: 1,
+  requires: writingMethods,
+  load: () => import("./Shore"),
+} satisfies Presentation;
+```
+
+在同一目录创建 `Shore.tsx`。下面的例子用自定义的极简书房替换首页，稿纸和其他页面复用山水书房。可以继续将它们替换成自己的实现。
+
+```tsx
+import { type Props, useStudio } from "../../host/studio";
+import StudioView from "../studio/StudioView";
+
+export default function Shore({ studio }: Props) {
+  const { page } = useStudio(studio);
+  if (page !== "library") return <StudioView studio={studio} />;
+  const book = studio.deskBook();
+  const write = () => book ? studio.open(book.id) : studio.blank();
+  return (
+    <main style={{ height: "100%", display: "grid", placeContent: "center", gap: 22 }}>
+      <h1>{book?.details.title ?? "未命名"}</h1>
+      <button className="btn primary" onClick={() => void write()}>接着写</button>
+      <button className="link" onClick={() => studio.switchView()}>切回上一套界面</button>
+    </main>
+  );
+}
+```
+
+重新构建后，在「设置 → 界面方案」选「水岸」。自定义界面的「接着写」会打开当前作品。「切回上一套界面」会恢复之前的布局。
+
+- [发现清单](../web/src/host/discovery.ts)在构建时打包上述目录。启动时校验唯一标识、协议、依赖接口、加载函数和可选的设置组件。再依次加载各个实现，校验入口、浮层、助手和按键处理器。运行 `npm run build` 可验证类型和打包。桌面程序需要重新构建才能带上新增的前端。清单引用的程序代码应当可信。
+- **自定义入口和浮层。** 清单可带 `Options` 组件，接收同一份 `{studio}`。只有当前界面的设置会显示。[镜湖的实现](../web/src/views/lake/Options.tsx)把已注册的素材类别、轨迹、发布映射到四个位置，选择重复项目时交换旧位置。偏好中的类别不存在时回退到可用项。渲染模块还可导出 `Overlay`、`Companion` 和 `shortcut` 接管浮层、助手外观与快捷键。
+- **控制切换。** 用 `useStudio(studio)` 订阅状态，调用 `studio.switchView("shore")` 指定目标，或用 `studio.switchView()` 在最近两套界面之间往返。可在根元素读取 `data-interface` 区分各套样式。挂载 [TextSurface](../web/src/editor/Writer.tsx) 或调用 `studio.buffer.attach(element)`，卸载时执行其清理函数。切换时宿主收尾输入法组合并分隔撤销历史，已装配界面能直接使用同一个编辑器状态。
 
 ## 请求接口
 
-执行 `npm run serve -- schema` 打印 25 个模块方法的接口定义，也可从「本地就绪」导出。前端[类型声明](../web/src/host/protocol.ts)由 Rust 生成。另有两个只接收空对象的系统方法。网页服务运行时可以在本机调用，例如下列命令。
+执行 `npm run serve -- schema` 打印 29 个模块方法的接口定义，也可从「本地就绪」导出。前端[类型声明](../web/src/host/protocol.ts)由 Rust 生成。另有两个只接收空对象的系统方法。网页服务运行时可以在本机调用，例如下列命令。
 
 ```sh
 curl -fsS -H 'Content-Type: application/json' -H 'x-yanzhou: 1' \
@@ -35,7 +75,8 @@ curl -fsS -H 'Content-Type: application/json' -H 'x-yanzhou: 1' \
 | 系统 | system.boot、system.schema |
 | 作品 | book.list、book.desk、book.create、book.open、book.snapshot、book.restore、book.trash、book.erase |
 | 内容 | chapter.read、manuscript.commit、manuscript.notes、card.list、library.search |
-| 轨迹 | history.record、history.clear、history.list、history.replay、history.inspect、history.export |
+| 轨迹 | history.record、history.clear、history.list、history.replay、history.inspect、history.passage、history.export |
+| 交稿 | publication.prepare、publication.list、publication.mark |
 | 成长 | growth.summary、growth.day、growth.configure |
 | 助手 | assistant.tools、assistant.search |
 | 训练 | training.preview |
@@ -44,14 +85,20 @@ curl -fsS -H 'Content-Type: application/json' -H 'x-yanzhou: 1' \
 
 ## 从打开软件到一次提交
 
-1. 启动时先检查本机待确认的草稿，再按偏好恢复上次的作品。未保存正文需要优先恢复。没有可续写的作品时，只在内存里准备空白稿纸。第一次提交携带 `firstPage`，在同一事务内建立作品、可选的轨迹起点和第一批操作。仅仅打开、聚焦或离开空白稿纸不会产生作品。
+1. 启动时先检查本机待确认的草稿，未保存正文优先恢复。新书房进入镜湖，已有偏好按原设置启动。开启「启动时接着写」或主动进入稿纸时，若没有可续写的作品，只在内存里准备空白稿纸。第一次提交携带 `firstPage`，在同一事务内建立作品、可选的轨迹起点和第一批操作。仅仅打开、聚焦或离开空白稿纸不会产生作品。
 2. [编辑器](../web/src/editor/buffer.ts)按段更新字数和[注释索引](../web/src/editor/notation.ts)。打开作品时异步读取 `manuscript.notes`，当前章始终以编辑器内容为准。[引用](../web/src/editor/references.ts)在可见区域匹配名称。人物、大纲、世界观和时间线可以直接声明在思路中，索引只保存指向原文的位置。
 3. 编辑器把差异写入本机[待确认队列](../web/src/host/queue.ts)。通常每 420 ms 左右合批一次。SQLite 的事务同时写入受影响章节、版本、已开启的轨迹和重试回执。当前章输入无需等待这一轮请求。修改冲突时保留未同步稿件供恢复。
 4. 界面按需挂载可见目录行，纯正文预览使用独立的只读编辑器。预览中的每一段保留原稿起始位置。双击一句话能回到原稿对应字符，普通退出则保留原有选区。界面切换时沿用宿主的编辑器与保存队列。
 
+## 发布和版本核对
+
+[交稿模块](../crates/engine/src/publication.rs)通过 `publication.prepare` 核对版本，生成过滤随文思路的标题、正文、字数和内容摘要。预览、复制与单章 TXT 使用相同数据。摘要由带长度的章名及正文计算，能区分同章不同排版。排版变化时，界面只允许复制最新核对完成的一份。
+
+`publication.list` 读取作品的本机记录。`publication.mark` 在立即事务中检查既有记录的令牌，写入时还会重新生成交稿正文并核对版本和摘要。版本 4 的[记录表](../crates/engine/src/migration_4.sql)通过外键绑定章节，按平台分别更新。网页端使用隔离的新标签页，桌面端只接受来自主窗口的 `open_portal`，校验 HTTPS 地址后交给系统浏览器。两端均不代用户提交书稿。详见[交稿说明](publishing.md)。
+
 ## 写作过程、成长与模型
 
-[操作索引](../crates/engine/src/activity.rs)在提交事件的同一事务中生成。相邻编辑仅在作品、记录段、会话、章节、段号和工具一致时合并。打开素材并立即阅读某条大纲可以合成一次查阅。`history.list` 的 `flow`、`writing`、`thinking`、`research`、`assistance` 过滤器走索引，逐次校对走原事件。`first` 保持分组身份，`seq` 指向可回放的终点。列表打开后继续写同一段，旧链接会解析到这段最新的终点。数据库升级到第 3 版时从原始记录重建索引，原文、旧事件和版本保持不变。
+[操作索引](../crates/engine/src/activity.rs)在提交事件的同一事务中生成。相邻编辑仅在作品、记录段、会话、章节、段号和工具一致时合并。打开素材并立即阅读某条大纲可以合成一次查阅。`history.list` 的 `flow`、`writing`、`thinking`、`research`、`assistance` 过滤器走索引，逐次校对走原事件。`first` 保持分组身份，`seq` 指向可回放的终点。列表打开后继续写同一段，旧链接会解析到这段最新的终点。数据库升级到第 3 版时从原始记录重建索引，原文、旧事件和版本保持不变。镜湖的宽屏轨迹通过 `history.passage` 读取当时的上下文。每次返回至多 5 段正文与对应的素材片段，每段至多 520 个字符。完整历史稿需要另行打开。
 
 [成长计数](../crates/engine/src/growth.rs)按本地日期和作品记总量，可在关闭轨迹时独立工作。保存回执到达后延迟刷新摘要，历史日期点开时才查分书明细。`book.desk` 只取近期操作、已保存素材和当前章的末尾片段，避免为填充书房展示区而传输整部作品。书房由[宿主](../web/src/host/studio.ts)挑选两部近作，记住位置关闭时按作品更新时间回退。
 
@@ -78,4 +125,15 @@ npm run bench:ui -- 10000
 
 两次回放结果均与当前快照逐项相等。按段预览从起始稿重新核对每次输入，只生成一条含 24,000 次修改的候选。混合稿的测试还核对了原稿第 4 段对应正文第 2 段，人物注释没有进入正文上下文。实际耗时随稿件结构、硬件和磁盘负载而变化。
 
-[前端测试](../scripts/bench-ui.mjs)需要 Playwright Chromium。它使用 release 网页宿主和临时书房，创建 10,000 章、100 万字基础正文，每章另有一行人物注释和一句收尾。一次实测从导航到编辑器可见为 285 ms，书房再次打开作品为 106 ms，目录渲染 25 行。连续输入 30 字，输入命令的中位耗时 1.92 ms，P95 为 2.93 ms。返回书房后读回末章全文核对一致。该计时从本地服务已启动后开始，输入命令耗时也不代表屏幕完成绘制所需的时间。不同硬件和稿件会有差异。
+[前端测试](../scripts/bench-ui.mjs)需要 Playwright Chromium。运行 `npm run bench:ui -- 10000` 会启动 release 网页宿主，在临时书房创建 10,000 章、100 万字基础正文，每章另有一行人物注释和一句收尾。三次本机测试得到以下范围。
+
+| 操作 | 三次结果 |
+| --- | --- |
+| 从浏览器导航到打开镜湖、点写正文、编辑器可见 | 541–747 ms |
+| 返回书房后再次打开作品 | 203–308 ms |
+| 连续输入 30 字的单次输入命令中位数 | 5.03–6.31 ms |
+| 输入命令的第 95 百分位数 | 11.92–42.17 ms |
+| 按快捷键、保存当前修改到显示纯正文交稿预览 | 367–844 ms |
+| 实际渲染的目录行数 | 稿纸 24 行，交稿 20 行 |
+
+服务已启动后开始计时，输入耗时包含浏览器自动化开销，不等于屏幕完成绘制的时间。三次均核对了纯正文，且返回书房后读回末章全文确认保存一致。硬件、负载和稿件会影响结果。稿纸和长篇交稿共用[按需渲染的章节目录](../web/src/shared/ChapterWindow.tsx)，只挂载视窗范围附近的条目。

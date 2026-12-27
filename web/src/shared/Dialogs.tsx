@@ -1,7 +1,7 @@
 import { AssistantSettings } from "../plugins/assistant/Settings";
 import { GrowthDialog } from "./Growth";
 import { ShortcutEditor } from "./ShortcutEditor";
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import {
   AlertTriangle,
   ArrowRight,
@@ -96,6 +96,7 @@ function SettingsDialog({
 }) {
   const { prefs } = useStudio(studio);
   const [panel, choose] = useState(tab);
+  const Options = studio.views.find((v) => v.id === prefs.view)?.Options;
   return (
     <Dialog studio={studio} title="设置" className="settings-dialog">
       <div className="tabs">
@@ -315,6 +316,7 @@ function SettingsDialog({
                 {prefs.view === v.id && <Check size={17} />}
               </button>
             ))}
+            {Options && <Options studio={studio} />}
             <div className="setting-row">
               <strong>夜间模式</strong>
               <SwitchControl
@@ -449,7 +451,7 @@ function Guide({ studio }: Props) {
   const steps = [
     [
       "有一句话，就从这一句开始",
-      "直接在稿纸上写。书名和章名都可以稍后再定。下次打开会回到上次的光标处，点左上角的书房可以换书或导入旧稿。",
+      "点「写正文」可以直接动笔，书名和章名都能稍后再定。下次从书房继续，会回到上次的光标处。想一启动就回到稿纸，可在写作偏好里开启「启动时接着写」。",
       BookOpen,
     ],
     [
@@ -459,7 +461,7 @@ function Guide({ studio }: Props) {
     ],
     [
       "读一遍，再交稿",
-      "只看正文可以暂时收起注释。TXT 和 Markdown 自动略去注释。稿件保存在本机，底部可暂停轨迹记录。需要回看时，打开创作轨迹。",
+      "用「只看正文」通读，点「发布」核对章名和纯正文。复制到作家后台后，在网站确认提交。私密思路不会出现在交稿预览里。",
       History,
     ],
   ] as const;
@@ -622,6 +624,7 @@ function Recovery({ studio }: Props) {
     </Dialog>
   );
 }
+const Publication = lazy(() => import("../plugins/publish/Publication"));
 export function Dialogs({ studio }: Props) {
   const { modal } = useStudio(studio);
   if (!modal) return null;
@@ -665,6 +668,14 @@ export function Dialogs({ studio }: Props) {
             </div>
             <Footer text={modal.button} danger={modal.danger} studio={studio} />
           </form>
+        </Dialog>
+      );
+    case "publish":
+      return (
+        <Dialog studio={studio} title="准备发布" className="publish-dialog">
+          <Suspense fallback={<div className="dialog-body">正在读取…</div>}>
+            <Publication studio={studio} fromEditor />
+          </Suspense>
         </Dialog>
       );
     case "growth":

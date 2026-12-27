@@ -77,13 +77,14 @@ try {
   const editor = page.getByRole("textbox", { name: "章节正文" });
   const start = performance.now();
   await page.goto(url);
+  await page.getByRole("button", { name: "写正文", exact: true }).click();
   await editor.waitFor();
   const coldMs = performance.now() - start;
   await page.getByRole("button", { name: "切换目录" }).click();
   await page.getByRole("button", { name: "返回书房" }).click();
-  await page.locator(".hero .primary").waitFor();
+  await page.locator(".lake-write").waitFor();
   const hot = performance.now();
-  await page.locator(".hero .primary").evaluate((e) => e.click());
+  await page.locator(".lake-write").evaluate((e) => e.click());
   await editor.waitFor();
   const reopenMs = performance.now() - hot;
   const active = page.locator(".chapter-row.current");
@@ -108,8 +109,32 @@ try {
     );
   }
   durations.sort((a, b) => a - b);
+  const publishing = performance.now();
+  await page.keyboard.press("Control+Alt+p");
+  const proof = page.locator(".proof-paper[aria-busy=false] p");
+  await proof.waitFor();
+  const proofMs = performance.now() - publishing;
+  assert.equal(
+    await proof.textContent(),
+    baseText + "\n旧的落笔处。" + "星".repeat(30),
+  );
+  const picker = page.getByRole("button", { name: "发布章节", exact: true });
+  await picker.click();
+  const menu = page.getByRole("list", { name: "发布章节列表" });
+  await menu.locator(".chapter-row.current").waitFor();
+  const proofRows = await menu.locator(".chapter-row").count();
+  assert.ok(proofRows < 60);
+  assert.equal(
+    await menu.locator(".chapter-row.current").getAttribute("aria-posinset"),
+    String(count),
+  );
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() =>
+    document.activeElement.matches(".cm-content"),
+  );
   await page.getByRole("button", { name: "返回书房" }).click();
-  await page.locator(".hero").waitFor();
+  await page.locator(".lake-compass").waitFor();
   const v = await call("book.open", { id });
   const result = await call("chapter.read", {
     id,
@@ -125,6 +150,8 @@ try {
       coldMs: Math.round(coldMs),
       reopenMs: Math.round(reopenMs),
       renderedRows: rows,
+      proofMs: Math.round(proofMs),
+      proofRows,
       insertCommandMedianMs: +durations[14].toFixed(2),
       insertCommandP95Ms: +durations[28].toFixed(2),
       verifiedSavedCharacters: 30,

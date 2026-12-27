@@ -356,3 +356,59 @@ pub fn inspect(db: &Connection, req: Inspect) -> Result<Review> {
         next,
     })
 }
+
+// Bound the preview transferred to the desktop even for very long books.
+// Use the recorded location, never a similarly named chapter in today's draft.
+pub fn passage(db: &Connection, req: Inspect) -> Result<HistoryPassage> {
+    let review = inspect(db, req)?;
+    let doc = &review.snapshot.doc;
+    let chapter = review
+        .item
+        .chapter
+        .as_deref()
+        .filter(|id| review.snapshot.bodies.contains_key(*id))
+        .unwrap_or(&doc.active);
+    let title = doc
+        .chapters
+        .iter()
+        .find(|c| c.id == chapter)
+        .ok_or_else(|| Fault::missing("历史章节"))?
+        .title
+        .clone();
+    let body = review
+        .snapshot
+        .bodies
+        .get(chapter)
+        .ok_or_else(|| Fault::missing("历史正文"))?;
+    let action = review.item.activity.as_ref();
+    let material = action
+        .and_then(|a| a.target.as_ref())
+        .and_then(|id| doc.cards.iter().find(|card| card.id == *id));
+    let selected = action
+        .and_then(|a| a.line)
+        .filter(|&n| n > 0 && review.item.chapter.as_deref() == Some(chapter));
+    let start = selected.unwrap_or(1).saturating_sub(3) as usize;
+    fn preview_line(line: u32, content: &str) -> PassageLine {
+        let text: String = content.chars().take(520).collect();
+        PassageLine {
+            line,
+            truncated: text.len() < content.len(),
+            text,
+        }
+    }
+    let lines = body
+        .split('\n')
+        .enumerate()
+        .skip(start)
+        .take(5)
+        .map(|(i, s)| preview_line((i + 1) as u32, s))
+        .collect();
+    Ok(HistoryPassage {
+        chapter: chapter.to_owned(),
+        title,
+        selected,
+        lines,
+        material: material.map(|card| preview_line(0, &card.content)),
+        material_title: material.map(|card| card.title.clone()),
+    })
+}

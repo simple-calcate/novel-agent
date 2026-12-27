@@ -232,7 +232,7 @@ export function Dialog({
   className?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
-  const { busy, toast } = useStudio(studio);
+  const { busy, toast, modal } = useStudio(studio);
   const uid = useId();
   useLayoutEffect(() => {
     const d = ref.current!;
@@ -269,6 +269,12 @@ export function Dialog({
           <h2 id={uid}>{title}</h2>
           {sub && <p>{sub}</p>}
         </div>
+        {modal?.type === "publish" && toast && !toast.error && (
+          <span className="publish-notice" role="status">
+            <Check size={15} />
+            {toast.message}
+          </span>
+        )}
         <IconButton
           icon={X}
           label="关闭"

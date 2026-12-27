@@ -2,6 +2,8 @@ import { test, expect, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import type { Methods } from "../web/src/host/protocol";
 
+import { resumeWriting } from "./preferences";
+test.beforeEach(resumeWriting);
 const btn = (p: Page, name: string) =>
   p.getByRole("button", { name, exact: true }).first();
 const editor = (p: Page) => p.getByRole("textbox", { name: "章节正文" });
@@ -443,7 +445,7 @@ test("成长日历可以按过去的日期查看两部作品的进度", async ({
   await page.goto("/");
   await expect(editor(page)).toBeFocused();
   await btn(page, "返回书房").click();
-  await btn(page, "查看成长记录").click();
+  await btn(page, "成长记录").click();
   if (day.slice(0, 7) !== growth.today.slice(0, 7))
     await btn(page, "上个月").click();
   await btn(page, day + " · 5 字").click();

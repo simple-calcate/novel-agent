@@ -75,6 +75,14 @@ export type Chapter = {
   title: string;
   words: number;
 };
+export type ChapterProof = {
+  body: string;
+  canDropNumber: boolean;
+  digest: string;
+  hidden: number;
+  title: string;
+  words: number;
+};
 export type Client = {
   engine: string;
   fingerprint: string;
@@ -227,6 +235,14 @@ export type HistoryItem = {
   savedAt: number;
   seq: number;
 };
+export type HistoryPassage = {
+  chapter: string;
+  lines: Array<PassageLine>;
+  material?: PassageLine | null;
+  materialTitle?: string | null;
+  selected?: number | null;
+  title: string;
+};
 export type Hit = {
   card?: string | null;
   chapter?: string | null;
@@ -366,6 +382,11 @@ export type Passage = {
   text: string;
   title: string;
 };
+export type PassageLine = {
+  line: number;
+  text: string;
+  truncated: boolean;
+};
 export type Payload =
   | {
       snapshot: Snapshot;
@@ -392,6 +413,36 @@ export type Project = {
   revision: number;
   trashed: boolean;
   updatedAt: number;
+};
+export type ProofRequest = {
+  chapter: string;
+  dropNumber: boolean;
+  id: string;
+  revision: number;
+  typesetting: Typesetting;
+};
+export type PublicationChange = {
+  destination: string;
+  digest: string;
+  plannedAt?: number | null;
+  previous?: string | null;
+  request: ProofRequest;
+  stage?: PublicationStage | null;
+};
+export type PublicationReceipt = {
+  chapter: string;
+  destination: string;
+  digest: string;
+  dropNumber: boolean;
+  markedAt: number;
+  plannedAt?: number | null;
+  stage: PublicationStage;
+  token: string;
+  typesetting: Typesetting;
+};
+export type PublicationStage = "planned" | "submitted" | "published";
+export type Publications = {
+  items: Array<PublicationReceipt>;
 };
 export type Read = {
   chapter: string;
@@ -479,6 +530,7 @@ export type TrainingRequest = {
   revision: number;
 };
 export type Transport = "desktop" | "web";
+export type Typesetting = "original" | "indented" | "compact" | "spaced";
 export type Use =
   "browse" | "read" | "cite" | "ask" | "lookup" | "accept" | "return";
 export type Version = {
@@ -505,10 +557,14 @@ export interface Methods {
   "history.export": [Export, Rows];
   "history.inspect": [Inspect, Review];
   "history.list": [Page, History];
+  "history.passage": [Inspect, HistoryPassage];
   "history.record": [Switch, Project];
   "history.replay": [Replay, Snapshot];
   "library.search": [Search, Array<Hit>];
   "manuscript.commit": [Batch, Ack];
   "manuscript.notes": [Id, Margins];
+  "publication.list": [Id, Publications];
+  "publication.mark": [PublicationChange, Publications];
+  "publication.prepare": [ProofRequest, ChapterProof];
   "training.preview": [TrainingRequest, TrainingPreview];
 }

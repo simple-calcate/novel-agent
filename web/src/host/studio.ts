@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { type ComponentType, useSyncExternalStore } from "react";
 import type { WritingBuffer } from "../editor/buffer";
 import type {
   Ack,
@@ -46,11 +46,23 @@ import {
 } from "./queue";
 import { display, type Bindings, type Command } from "./shortcuts";
 import { definition, visibleSource } from "../editor/notation";
+import { clearArt } from "./artwork";
 import { Positions } from "./positions";
 
-export type Page = "library" | "cards" | "history" | "trash" | "write";
+export type Page =
+  | "library"
+  | "shelf"
+  | "cards"
+  | "history"
+  | "growth"
+  | "publish"
+  | "trash"
+  | "write";
 export type Preferences = {
   view: string;
+  alternateView?: string;
+  options?: Record<string, unknown>;
+  dailyGoal?: number;
   theme: "paper" | "night";
   font: "serif" | "sans";
   size: number;
@@ -69,7 +81,7 @@ export type Preferences = {
   assistantHidden: boolean;
 };
 const defaults: Preferences = {
-  view: "studio",
+  view: "lake",
   theme: "paper",
   font: "serif",
   size: 18,
@@ -80,7 +92,7 @@ const defaults: Preferences = {
   guideDone: false,
   rail: true,
   rememberPosition: true,
-  continueWriting: true,
+  continueWriting: false,
   recordNewBooks: true,
   writingHint: true,
   paragraphMode: "think",
@@ -88,6 +100,7 @@ const defaults: Preferences = {
   assistantHidden: false,
 };
 export interface Frontend {
+  Options?: ComponentType<Props>;
   id: string;
   name: string;
   description: string;
@@ -128,6 +141,7 @@ type Form =
       type: "settings";
       tab?: "writing" | "interface" | "system" | "keys" | "assistant";
     }
+  | { type: "publish" }
   | { type: "search" | "guide" | "checkpoint" | "recovery" | "help" | "growth" }
   | { type: "replay"; book: BookRef; seq: number; filter: HistoryFilter };
 export interface UiState {
@@ -136,6 +150,7 @@ export interface UiState {
   books: Summary[];
   project: Project | null;
   historyId: string;
+  deskId?: string;
   panel: Panel;
   focus: boolean;
   modal: Form | null;
@@ -257,6 +272,13 @@ export class Studio {
   }
   lastBook() {
     return this.recentBooks()[0];
+  }
+  deskBook() {
+    const { books, deskId } = this.state;
+    return (
+      (deskId ? books.find((b) => b.id === deskId && !b.trashed) : undefined) ??
+      this.lastBook()
+    );
   }
   commandTitle(title: string, id: Command) {
     const key = this.keyLabel(id);
@@ -418,7 +440,7 @@ export class Studio {
       }
     }
     if (prefs.view !== this.state.prefs.view) {
-      this.editor?.finishComposition();
+      this.editor?.finishView();
       this.gesture("switchView", undefined, prefs.view);
     }
     this.update({ prefs });
@@ -429,12 +451,22 @@ export class Studio {
       this.toast("无法保存偏好设置。", true);
     }
   }
+  // The shortcut is reversible. A specific choice in settings replaces the pair.
+  alternateView() {
+    const { view, alternateView } = this.state.prefs;
+    const others = this.views.filter((v) => v.id !== view);
+    return (
+      others.find((v) => v.id === alternateView) ??
+      others.find((v) => v.id === "lake") ??
+      others[0] ??
+      this.views[0]
+    );
+  }
   switchView(id?: string) {
-    const i = this.views.findIndex((v) => v.id === this.state.prefs.view);
-    const view =
-      this.views.find((v) => v.id === id) ??
-      this.views[(i + 1) % this.views.length];
-    this.preferences({ view: view.id });
+    const view = this.views.find((v) => v.id === id) ?? this.alternateView();
+    const previous = this.state.prefs.view;
+    if (view.id !== previous)
+      this.preferences({ view: view.id, alternateView: previous });
     if (this.state.project) this.focusSoon();
     this.close();
     this.toast("已切换至「" + view.name + "」");
@@ -796,6 +828,7 @@ export class Studio {
       : undefined;
     this.update({
       page: "write",
+      deskId: p.doc.origin === "sample" ? undefined : p.doc.id,
       returnTo:
         origin && p.doc.chapters.some((ch) => ch.id === origin.chapter)
           ? { ...origin, anchor: origin.head }
@@ -1008,7 +1041,15 @@ export class Studio {
         await call("book.erase", bookVersion(book));
         this.positions.forget(book.id);
         await Promise.all([this.refresh(), this.refreshGrowth()]);
-        this.toast("已删除作品");
+        try {
+          const key = this.prefKey + ":publication:" + book.id;
+          localStorage.removeItem(key);
+          localStorage.removeItem(key + ":url");
+          await clearArt(this.boot.workspace + ":" + book.id);
+          this.toast("已删除作品");
+        } catch {
+          this.toast("作品已删除，无法移除本机题图或发布偏好。", true);
+        }
       },
     });
   }

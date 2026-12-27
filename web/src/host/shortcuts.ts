@@ -11,6 +11,7 @@ export const commands = {
   assistant: ["唤起写作助手", "Alt+A"],
   next: ["直接写下一章", "Ctrl+Enter"],
   back: ["回到落笔处", "Alt+ArrowLeft"],
+  publish: ["准备发布", "Ctrl+Alt+P"],
   preview: ["只看正文", "Ctrl+Shift+P"],
   focus: ["专注写作", "Ctrl+Shift+F"],
   search: ["搜索书房", "Ctrl+K"],

@@ -11,13 +11,13 @@ import {
 } from "lucide-react";
 import { type Props, useStudio } from "../../host/studio";
 import { IconButton, Logo, SearchControl, ThemeButton } from "../../shared/ui";
-import { AllCards, HistoryPage } from "../../shared/Notebook";
-import { Library } from "../../shared/Library";
+import { destinations, WorkspacePage } from "../../shared/Workspace";
 import {
   EditingTools,
   ReadingHeader,
   LeaveFocus,
   MoreTools,
+  PublishButton,
   SideTools,
   TextSurface,
   WriterStatus,
@@ -61,6 +61,7 @@ export default function FolioView({ studio }: Props) {
                 label="专注写作"
                 onClick={() => studio.toggleFocus()}
               />
+              <PublishButton studio={studio} />
               <ThemeButton studio={studio} />
               <MoreTools studio={studio} />
             </header>
@@ -125,24 +126,21 @@ export default function FolioView({ studio }: Props) {
       </header>
       <main className="folio-main">
         <nav>
-          {(["library", "cards", "history", "trash"] as const).map((v, i) => (
+          {[
+            ...destinations,
+            { id: "trash", short: "回收站", name: "回收站" } as const,
+          ].map(({ id, short, name }) => (
             <button
-              key={v}
-              aria-current={page === v ? "page" : undefined}
-              onClick={() => void studio.go(v)}
+              key={id}
+              aria-label={name}
+              aria-current={page === id ? "page" : undefined}
+              onClick={() => void studio.go(id)}
             >
-              {["作品", "素材", "轨迹", "回收站"][i]}
+              {short}
             </button>
           ))}
-          <button onClick={() => studio.show({ type: "growth" })}>成长</button>
         </nav>
-        {page === "history" ? (
-          <HistoryPage studio={studio} />
-        ) : page === "cards" ? (
-          <AllCards studio={studio} />
-        ) : (
-          <Library studio={studio} compact />
-        )}
+        <WorkspacePage studio={studio} compact />
       </main>
     </div>
   );

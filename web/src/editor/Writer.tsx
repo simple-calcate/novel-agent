@@ -7,7 +7,6 @@ import {
   useRef,
   useState,
   type CSSProperties,
-  type KeyboardEvent,
 } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -33,6 +32,7 @@ import {
   Plus,
   Redo2,
   Search,
+  Send,
   Settings,
   Settings2,
   Sparkle,
@@ -42,6 +42,7 @@ import {
   Undo2,
   X,
 } from "lucide-react";
+import { copyPlain } from "../host/bridge";
 import type { Chapter } from "../host/protocol";
 import { type Props, useMetrics, useStudio } from "../host/studio";
 import { number } from "../host/text";
@@ -55,6 +56,7 @@ import {
   ImportButton,
 } from "../shared/ui";
 import { CardPanel, Timeline } from "../shared/Notebook";
+import { ChapterWindow } from "../shared/ChapterWindow";
 import "./writer.css";
 import { prose, definition } from "./notation";
 
@@ -64,25 +66,16 @@ const ChapterRow = memo(function ChapterRow({
   index,
   length,
   active,
-  position,
-  count,
 }: Props & {
   chapter: Chapter;
   index: number;
   length: number;
   active: boolean;
-  position: number;
-  count: number;
 }) {
   const move = (at: number) =>
     studio.act({ type: "move", chapter: chapter.id, index: at });
   return (
-    <div
-      className={"chapter-row" + (active ? " current" : "")}
-      role="listitem"
-      aria-setsize={count}
-      aria-posinset={position + 1}
-    >
+    <>
       <button
         aria-current={active ? "page" : undefined}
         title={chapter.title}
@@ -126,14 +119,10 @@ const ChapterRow = memo(function ChapterRow({
           删除章节
         </MenuItem>
       </Menu>
-    </div>
+    </>
   );
 });
 
-// Each row occupies exactly one stride, including the gap. Keep the scroll
-// height of the entire list without mounting thousands of menus and buttons.
-const stride = 45;
-const overscan = 6;
 const ChapterList = memo(function ChapterList({
   studio,
   chapters,
@@ -144,9 +133,6 @@ const ChapterList = memo(function ChapterList({
   active: string;
   query: string;
 }) {
-  const list = useRef<HTMLDivElement>(null);
-  const pending = useRef<number | null>(null);
-  const [range, setRange] = useState({ first: 0, visible: 16 });
   const indices = useMemo(() => {
     const items: number[] = [];
     for (let i = 0; i < chapters.length; i++) {
@@ -155,126 +141,23 @@ const ChapterList = memo(function ChapterList({
     }
     return items;
   }, [query, chapters]);
-  const current = indices.findIndex((i) => chapters[i].id === active);
-  const measure = () => {
-    const box = list.current;
-    if (!box) return;
-    const first = Math.floor(box.scrollTop / stride),
-      visible = Math.max(1, Math.ceil(box.clientHeight / stride) + 1);
-    setRange((prev) =>
-      first === prev.first && visible === prev.visible
-        ? prev
-        : { first, visible },
-    );
-  };
-  const reveal = (row: number) => {
-    const box = list.current;
-    if (!box) return;
-    const start = row * stride;
-    if (row < 0) box.scrollTop = 0;
-    else if (
-      start < box.scrollTop ||
-      start + stride > box.scrollTop + box.clientHeight
-    ) {
-      box.scrollTop = Math.max(0, start - (box.clientHeight - stride) / 2);
-    }
-    measure();
-  };
-  useLayoutEffect(() => {
-    const observer = new ResizeObserver(measure);
-    observer.observe(list.current!);
-    return () => observer.disconnect();
-  }, []);
-  useLayoutEffect(() => {
-    pending.current = null;
-    reveal(current);
-  }, [active, current, query]);
-  const focusRow = (index: number) => {
-    const button = list.current?.querySelector<HTMLButtonElement>(
-      '[aria-posinset="' + (index + 1) + '"]>button:first-child',
-    );
-    if (button) {
-      button.focus({ preventScroll: true });
-      pending.current = null;
-    }
-  };
-  useLayoutEffect(() => {
-    if (pending.current !== null) focusRow(pending.current);
-  }, [range]);
-  const moveFocus = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (
-      event.altKey ||
-      event.metaKey ||
-      event.ctrlKey ||
-      event.defaultPrevented
-    )
-      return;
-    const button = event.target as HTMLElement;
-    if (!button.matches(".chapter-row>button:first-child")) return;
-    const i = Number(button.parentElement?.getAttribute("aria-posinset")) - 1;
-    const targets: Record<string, number> = {
-      ArrowUp: i - 1,
-      ArrowDown: i + 1,
-      Home: 0,
-      End: indices.length - 1,
-      PageUp: i - range.visible + 2,
-      PageDown: i + range.visible - 2,
-    };
-    if (!Object.hasOwn(targets, event.key)) return;
-    const target = Math.max(
-      0,
-      Math.min(indices.length - 1, targets[event.key]),
-    );
-    event.preventDefault();
-    pending.current = target;
-    reveal(target);
-    focusRow(target);
-  };
-  const start = Math.min(
-    Math.max(0, range.first - overscan),
-    Math.max(0, indices.length - range.visible - 2 * overscan),
-  );
-  const end = Math.min(indices.length, start + range.visible + 2 * overscan);
   return (
-    <div
-      className="chapter-list"
-      ref={list}
-      onScroll={measure}
-      onKeyDown={moveFocus}
+    <ChapterWindow
+      chapters={chapters}
+      active={active}
+      indices={indices}
+      filter={query}
     >
-      {indices.length ? (
-        <div
-          role="list"
-          aria-label="章节目录"
-          className="chapter-window"
-          style={
-            {
-              "--chapter-stride": stride + "px",
-              paddingTop: start * stride,
-              paddingBottom: (indices.length - end) * stride,
-            } as CSSProperties
-          }
-        >
-          {indices.slice(start, end).map((index, offset) => {
-            const chapter = chapters[index];
-            return (
-              <ChapterRow
-                key={chapter.id}
-                studio={studio}
-                chapter={chapter}
-                active={active === chapter.id}
-                index={index}
-                length={chapters.length}
-                position={start + offset}
-                count={indices.length}
-              />
-            );
-          })}
-        </div>
-      ) : (
-        <p className="tip">没有匹配的章名。</p>
+      {(chapter, index, selected) => (
+        <ChapterRow
+          studio={studio}
+          chapter={chapter}
+          active={selected}
+          index={index}
+          length={chapters.length}
+        />
       )}
-    </div>
+    </ChapterWindow>
   );
 });
 export function ChapterPanel({ studio }: Props) {
@@ -359,7 +242,7 @@ export function ChapterPanel({ studio }: Props) {
     </section>
   );
 }
-function TitleEdit({
+export function TitleEdit({
   studio,
   title,
   chapter,
@@ -555,6 +438,9 @@ export function MoreTools({ studio }: Props) {
     <Menu label="更多写作选项">
       <MenuItem icon={MessageSquareText} onClick={() => studio.assistant(true)}>
         写作助手　{studio.keyLabel("assistant")}
+      </MenuItem>
+      <MenuItem icon={Send} onClick={() => studio.show({ type: "publish" })}>
+        准备发布　{studio.keyLabel("publish")}
       </MenuItem>
       <MenuItem icon={Eye} onClick={() => studio.read()}>
         只看正文　{studio.keyLabel("preview")}
@@ -842,6 +728,19 @@ export function LeaveFocus({ studio }: Props) {
     </button>
   );
 }
+export function PublishButton({ studio }: Props) {
+  return (
+    <button
+      className="publish-trigger"
+      aria-label="准备发布"
+      title={studio.commandTitle("准备发布", "publish")}
+      onClick={() => studio.show({ type: "publish" })}
+    >
+      <Send size={16} />
+      <span>发布</span>
+    </button>
+  );
+}
 export function ReadingHeader({ studio }: Props) {
   const { project } = useStudio(studio);
   const copy = async () => {
@@ -851,20 +750,7 @@ export function ReadingHeader({ studio }: Props) {
       return;
     }
     try {
-      if (navigator.clipboard?.writeText)
-        await navigator.clipboard.writeText(text);
-      else {
-        const field = document.createElement("textarea");
-        field.value = text;
-        field.style.cssText = "position:fixed;left:-200vw;top:0";
-        document.body.append(field);
-        try {
-          field.select();
-          if (!document.execCommand("copy")) throw Error("copy");
-        } finally {
-          field.remove();
-        }
-      }
+      await copyPlain(text);
       studio.gesture("copyProse");
       studio.toast("已复制本章正文");
     } catch {
@@ -886,6 +772,7 @@ export function ReadingHeader({ studio }: Props) {
         <Copy size={16} />
         复制本章
       </button>
+      <PublishButton studio={studio} />
       <button
         className="btn small"
         onClick={() => studio.show({ type: "export", book: project! })}
@@ -973,11 +860,13 @@ export function Writer({ studio }: Props) {
               <Lightbulb size={18} />
               <span>素材</span>
             </button>
+            <PublishButton studio={studio} />
             <span className="divider" />
             <IconButton
               icon={Layers}
               label="切换界面"
               className="writer-switch"
+              title={"切换至" + studio.alternateView().name}
               onClick={() => studio.switchView()}
             />
             <ThemeButton studio={studio} />
@@ -985,6 +874,15 @@ export function Writer({ studio }: Props) {
           </header>
         )
       )}
+      <WritingArea studio={studio} />
+    </div>
+  );
+}
+
+export function WritingArea({ studio }: Props) {
+  const { prefs, focus, reading } = useStudio(studio);
+  return (
+    <>
       <div className="writing-area">
         {prefs.sidebar && !focus && !reading && (
           <aside className="chapter-side">
@@ -1001,6 +899,6 @@ export function Writer({ studio }: Props) {
       ) : (
         <LeaveFocus studio={studio} />
       )}
-    </div>
+    </>
   );
 }

@@ -148,6 +148,9 @@ it("rejects duplicate UIs and missing capabilities before rendering", () => {
   expect(registerViews(plan, [view])).toHaveLength(1);
   expect(() => registerViews(plan, [view, view])).toThrow("重复");
   expect(() =>
+    registerViews(plan, [{ ...view, Options: "invalid" as never }]),
+  ).toThrow("无效");
+  expect(() =>
     registerViews(plan, [{ ...view, requires: ["unknown"] }]),
   ).toThrow("缺少接口");
   expect(() => registerViews(plan, [{ ...view, api: 2 }])).toThrow("不兼容");
@@ -189,8 +192,9 @@ it("discovers all built-in manifests without a circular bootstrap dependency", (
     discover(),
   );
   expect(modules.map((m) => m.id)).toEqual(
-    expect.arrayContaining(["studio", "folio"]),
+    expect.arrayContaining(["studio", "folio", "lake"]),
   );
+  expect(modules.find((m) => m.id === "lake")?.Options).toBeTypeOf("function");
 });
 
 it("drains edits queued by a microtask after the final acknowledgement", async () => {

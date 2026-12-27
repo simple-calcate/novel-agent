@@ -15,7 +15,7 @@ export interface Presentation extends Frontend {
   load: () => Promise<Renderer>;
 }
 
-// The two shipped renderers share these workflows. Custom readers can declare
+// The shipped renderers share these workflows. Custom readers can declare
 // just the endpoints they use. The host always fetches the library on startup.
 export const writingMethods = [
   "book.list",
@@ -23,6 +23,9 @@ export const writingMethods = [
   "growth.summary",
   "growth.day",
   "growth.configure",
+  "publication.list",
+  "publication.prepare",
+  "publication.mark",
   "book.create",
   "book.open",
   "book.restore",
@@ -37,6 +40,7 @@ export const writingMethods = [
   "history.replay",
   "history.export",
   "history.inspect",
+  "history.passage",
   "library.search",
   "training.preview",
   "manuscript.commit",
@@ -56,6 +60,7 @@ export function registerViews(plan: Plan, modules: Presentation[]) {
       ids.has(m.id) ||
       m.api !== plan.api ||
       typeof m.load !== "function" ||
+      (m.Options !== undefined && typeof m.Options !== "function") ||
       typeof m.name !== "string" ||
       !m.name.trim() ||
       typeof m.description !== "string" ||

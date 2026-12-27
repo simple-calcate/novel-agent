@@ -1,6 +1,8 @@
 import { test, expect, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import type { Event, Methods } from "../web/src/host/protocol";
+import { resumeWriting } from "./preferences";
+test.beforeEach(resumeWriting);
 const button = (p: Page, name: string) =>
   p.getByRole("button", { name, exact: true }).first();
 const menu = (p: Page, name: string) =>
@@ -326,6 +328,9 @@ test("数据库已提交但回执丢失，重试不会重复插入或增加训�
   await page.keyboard.insertText("唯一一句");
   await button(page, "保存失败").click();
   await button(page, "重试保存").click();
+  // Closing the dialog records a new focus event after the retry is
+  // acknowledged. Include that event when asserting the outbox is empty.
+  await expect(editor(page)).toBeFocused();
   await saved(page);
   expect(dropped).toBe(1);
   await expect(editor(page)).toHaveText("唯一一句");

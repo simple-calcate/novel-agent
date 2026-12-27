@@ -1,6 +1,8 @@
 import { test, expect, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import type { Methods, Summary } from "../web/src/host/protocol";
+import { resumeWriting } from "./preferences";
+test.beforeEach(resumeWriting);
 const btn = (p: Page, name: string) =>
   p.getByRole("button", { name, exact: true }).first();
 const editor = (p: Page) => p.getByRole("textbox", { name: "章节正文" });

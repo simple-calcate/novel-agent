@@ -11,6 +11,8 @@ type Request = {
   model: string;
   tools?: { function: { name: string } }[];
 };
+import { resumeWriting } from "./preferences";
+test.beforeEach(resumeWriting);
 const btn = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true }).first();
 const editor = (page: Page) => page.getByRole("textbox", { name: "章节正文" });

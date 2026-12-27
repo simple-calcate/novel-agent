@@ -89,6 +89,7 @@ function App({
         return;
       if (id === "assistant") studio.assistant();
       else if (id === "preview" && project) studio.read();
+      else if (id === "publish" && project) studio.show({ type: "publish" });
       else if (reading) return;
       else if (id === "search") studio.show({ type: "search" });
       else if (id === "blank") void studio.blank();

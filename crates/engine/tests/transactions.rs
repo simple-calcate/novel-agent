@@ -406,7 +406,7 @@ fn schema_one_migrates_without_reseeding_or_renumbering() {
             .unwrap()
             .query_row("PRAGMA user_version", [], |r| r.get::<_, i32>(0))
             .unwrap(),
-        3
+        4
     );
 }
 

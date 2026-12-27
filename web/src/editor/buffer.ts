@@ -220,6 +220,12 @@ export class WritingBuffer {
         this.emit(start, this.mounted.state, delta, "composition");
     }
   }
+  finishView() {
+    this.finishComposition();
+    // A new surface is an intentional pause, even when two edits fall
+    // within CodeMirror's typing interval. Keep both undo stacks intact.
+    this.mounted?.dispatch({ annotations: isolateHistory.of("full") });
+  }
   get position(): Place | undefined {
     const v = this.mounted;
     if (!v) return;
@@ -392,10 +398,24 @@ export class WritingBuffer {
     if (!view) return;
     parent.appendChild(view.dom);
     this.reposition(view);
-    // Moving a contenteditable between renderer roots clears the browser
-    // selection. Restore it through CodeMirror before any native focus event
-    // can replace the editor state with a collapsed range at offset zero.
-    this.focus();
+    // Reparenting clears the real selection even if CodeMirror still has
+    // matching DOM nodes cached. Reconcile before the first selectionchange
+    // can turn that temporary caret at offset zero into an edit.
+    const { anchor, head } = view.state.selection.main;
+    view.focus();
+    const selection = view.dom.ownerDocument.getSelection();
+    if (view.hasFocus && selection) {
+      const a = view.domAtPos(anchor);
+      const b = anchor === head ? a : view.domAtPos(head);
+      if (
+        selection.anchorNode !== a.node ||
+        selection.anchorOffset !== a.offset ||
+        selection.focusNode !== b.node ||
+        selection.focusOffset !== b.offset
+      ) {
+        selection.setBaseAndExtent(a.node, a.offset, b.node, b.offset);
+      }
+    }
     return () => {
       this.y = view.scrollDOM.scrollTop;
       view.dom.remove();
