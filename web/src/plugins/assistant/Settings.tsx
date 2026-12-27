@@ -5,7 +5,12 @@ import { native, explain } from "../../host/bridge";
 import { SwitchControl } from "../../shared/ui";
 import { connection, useModel } from "./connection";
 export function AssistantSettings({ studio }: Props) {
-  const { prefs, floating, changingFloat } = useStudio(studio);
+  const {
+    prefs,
+    floating,
+    changingFloat,
+    assistantName = "小鹭",
+  } = useStudio(studio);
   const config = useModel(studio);
   const [model, set] = useState(config);
   const [error, tell] = useState("");
@@ -13,15 +18,15 @@ export function AssistantSettings({ studio }: Props) {
     <div className="assistant-settings">
       <div className="setting-row">
         <div>
-          <strong>桌边的小鹭</strong>
+          <strong>桌边的{assistantName}</strong>
           <p className="tip">
-            可以拖动它。专注或通读时自动收起。
+            点对话里的头像能改造型，也可以直接说「变成一只白狐」。专注或通读时自动收起。
             {studio.keyLabel("assistant") &&
               "随时按 " + studio.keyLabel("assistant") + " 打开。"}
           </p>
         </div>
         <SwitchControl
-          label="显示小鹭"
+          label={"显示" + assistantName}
           on={!prefs.assistantHidden}
           onChange={() =>
             studio.preferences({ assistantHidden: !prefs.assistantHidden })
@@ -64,7 +69,7 @@ export function AssistantSettings({ studio }: Props) {
       >
         <p className="tip">
           使用兼容 Chat Completions
-          的本机或远程服务。只有发送问题时才连接，服务方能看到问题、对话上下文和你允许使用的书稿资料。
+          的本机或远程服务。只有发送问题时才连接，服务方能看到问题、搭档的名字和口吻、对话上下文和你允许使用的书稿资料。设计搭档时只发本次要求和当前造型描述。
         </p>
         <label>
           接口地址
@@ -116,6 +121,28 @@ export function AssistantSettings({ studio }: Props) {
             onChange={() => set({ ...model, tools: !model.tools })}
           />
         </div>
+        <details
+          className="paint-settings"
+          open={!!config.painter || undefined}
+        >
+          <summary>AI 绘图（选填）</summary>
+          <p className="tip">
+            文字模型就能设计会动的搭档。想另画一张插画，可填写同一服务的绘图模型，需支持
+            /images/generations 并返回
+            b64_json。每次绘图前都能检查描述，服务可能收费。
+          </p>
+          <label>
+            绘图模型
+            <input
+              type="text"
+              className="field"
+              value={model.painter ?? ""}
+              maxLength={180}
+              onChange={(e) => set({ ...model, painter: e.target.value })}
+              placeholder="填入服务中可用的绘图模型 ID"
+            />
+          </label>
+        </details>
         <p className="tip">
           只在本机记住地址、模型名与工具开关。切换作品或重新保存设置会结束当前对话。
         </p>

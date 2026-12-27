@@ -1,0 +1,386 @@
+.doll {
+  flex: none;
+  display: block;
+  overflow: visible;
+  pointer-events: none;
+  user-select: none;
+}
+/* Keep dark fur and hair distinct from night paper and dark desktops. */
+:is([data-theme="night"], .bird) .doll[data-dark] {
+  filter: drop-shadow(0 0 0.95px #ffebbedb) drop-shadow(0 2px 3px #1418296b);
+}
+.doll
+  :is(
+    .doll-head,
+    .doll-eyes,
+    .doll-body,
+    .doll-ear,
+    .doll-tail,
+    .doll-hand,
+    .doll-zzz,
+    .doll-dots,
+    .doll-mouth,
+    .doll-stars
+  ) {
+  transform-box: fill-box;
+  transform-origin: 50% 85%;
+}
+.doll .doll-eyes,
+.doll .doll-mouth {
+  transform-origin: center;
+}
+.doll .doll-photo {
+  clip-path: inset(6% 7.4% 9% round 27%);
+}
+.doll .doll-lid,
+.doll .doll-mouth {
+  display: none;
+}
+.doll:not([data-still]) .doll-eyes {
+  animation: doll-blink 5.6s ease-in-out infinite;
+}
+.doll:not([data-still]) .doll-body {
+  animation: doll-breathe calc(var(--beat) * 2.5) ease-in-out infinite;
+}
+.doll .doll-tail {
+  transform-origin: 8% 86%;
+}
+.doll:is([data-motion="tea"], [data-motion="read"]) .doll-paws,
+.doll:is([data-motion="tea"], [data-motion="read"], [data-motion="write"])
+  .doll-hand {
+  display: none;
+}
+.doll[data-figure="human"] .doll-tail {
+  transform-origin: 11% 9%;
+}
+.doll[data-scene="speaking"]:not([data-motion="sleep"]) .doll-mouth {
+  display: block;
+  animation: doll-talk calc(var(--beat) * 0.38) ease-in-out infinite;
+}
+.doll[data-motion="breathe"] .doll-ear {
+  animation: doll-ear 6.2s ease-in-out infinite;
+}
+.doll[data-motion="tilt"] .doll-head {
+  animation: doll-tilt calc(var(--beat) * 1.7) ease-in-out infinite;
+}
+.doll[data-motion="nod"] .doll-head {
+  animation: doll-nod var(--beat) ease-in-out infinite;
+}
+.doll[data-motion="tail"] .doll-tail {
+  animation: doll-wag var(--beat) ease-in-out infinite;
+}
+.doll[data-motion="wave"] .doll-hand {
+  animation: doll-wave var(--beat) ease-in-out infinite;
+}
+.doll[data-figure="portrait"][data-motion="wave"] .doll-head {
+  animation: doll-wave-photo var(--beat) ease-in-out infinite;
+}
+.doll[data-motion="hop"] .doll-body {
+  animation: doll-hop var(--beat) ease-in-out infinite;
+}
+.doll[data-motion="float"] .doll-body {
+  animation: doll-float calc(var(--beat) * 1.55) ease-in-out infinite;
+}
+.doll[data-motion="sway"] .doll-body {
+  animation: doll-sway calc(var(--beat) * 1.8) ease-in-out infinite;
+}
+.doll[data-motion="sleep"] .doll-eyes {
+  display: none;
+}
+.doll[data-motion="sleep"] .doll-lid {
+  display: block;
+}
+.doll[data-motion="sleep"] .doll-head {
+  transform: translate(-2px, 6px) rotate(-8deg);
+}
+.doll[data-motion="sleep"] .doll-body {
+  animation: doll-sleep calc(var(--beat) * 2.4) ease-in-out infinite;
+  transform: translateY(4px) scaleY(0.8);
+}
+.doll .doll-zzz {
+  animation: doll-dream calc(var(--beat) * 2) ease-in-out infinite;
+  filter: drop-shadow(0 1px 1px #fff9);
+}
+.doll .doll-dots {
+  animation: doll-think var(--beat) ease-in-out infinite;
+}
+.doll .doll-stars {
+  animation: doll-twinkle var(--beat) ease-in-out infinite;
+}
+.doll[data-still] * {
+  animation: none !important;
+}
+@keyframes doll-breathe {
+  50% {
+    transform: scale(1.012, 1.03);
+  }
+}
+@keyframes doll-blink {
+  0%,
+  47%,
+  51%,
+  94%,
+  98%,
+  100% {
+    transform: scaleY(1);
+  }
+  49%,
+  96% {
+    transform: scaleY(0.035);
+  }
+}
+@keyframes doll-ear {
+  76%,
+  92% {
+    transform: rotate(0);
+  }
+  84% {
+    transform: rotate(9deg);
+  }
+}
+@keyframes doll-tilt {
+  0%,
+  100% {
+    transform: rotate(0);
+  }
+  38%,
+  64% {
+    transform: rotate(-10deg);
+  }
+}
+@keyframes doll-nod {
+  0%,
+  44%,
+  82%,
+  100% {
+    transform: translateY(0);
+  }
+  20%,
+  64% {
+    transform: translateY(3px) scaleY(0.95);
+  }
+}
+@keyframes doll-wag {
+  0%,
+  100% {
+    transform: rotate(5deg);
+  }
+  50% {
+    transform: rotate(-26deg);
+  }
+}
+@keyframes doll-wave {
+  0%,
+  91%,
+  100% {
+    transform: none;
+  }
+  20%,
+  52% {
+    transform: translate(6px, -9px) rotate(20deg);
+  }
+  36%,
+  68% {
+    transform: translate(6px, -9px) rotate(64deg);
+  }
+}
+@keyframes doll-wave-photo {
+  26%,
+  64% {
+    transform: rotate(6deg);
+  }
+  45%,
+  78% {
+    transform: rotate(-6deg);
+  }
+}
+@keyframes doll-hop {
+  0%,
+  52%,
+  100% {
+    transform: none;
+  }
+  8%,
+  42% {
+    transform: scale(1.065, 0.94);
+  }
+  25% {
+    transform: translateY(-8px) scale(0.98, 1.015);
+  }
+}
+@keyframes doll-float {
+  50% {
+    transform: translateY(-6px) rotate(3deg);
+  }
+}
+@keyframes doll-sway {
+  0%,
+  100% {
+    transform: rotate(5deg);
+  }
+  50% {
+    transform: rotate(-5deg);
+  }
+}
+@keyframes doll-sleep {
+  50% {
+    transform: translateY(3px) scale(1.03, 0.84);
+  }
+}
+@keyframes doll-talk {
+  0%,
+  53%,
+  100% {
+    transform: scaleY(0.08);
+  }
+  26% {
+    transform: scaleY(1);
+  }
+  78% {
+    transform: scaleY(0.65);
+  }
+}
+@keyframes doll-dream {
+  0%,
+  100% {
+    transform: translate(-3px, 4px);
+    opacity: 0;
+  }
+  55% {
+    transform: translate(2px, -3px);
+    opacity: 0.95;
+  }
+}
+@keyframes doll-think {
+  50% {
+    transform: translateY(-4px);
+  }
+}
+@keyframes doll-twinkle {
+  50% {
+    opacity: 0.4;
+    transform: scale(0.9);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .doll,
+  .doll * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+.doll :is(.doll-sheet, .doll-pen, .doll-cup, .doll-steam) {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.doll .doll-sheet {
+  transform-origin: 0% 50%;
+  animation: doll-turn calc(var(--beat) * 1.8) ease-in-out infinite;
+}
+.doll .doll-pen {
+  animation: doll-write calc(var(--beat) * 1.5) linear infinite;
+}
+.doll .doll-ink {
+  stroke-dasharray: 28;
+  animation: doll-stroke calc(var(--beat) * 1.5) linear infinite;
+}
+.doll .doll-cup {
+  animation: doll-sip calc(var(--beat) * 2.5) ease-in-out infinite;
+}
+.doll .doll-steam {
+  animation: doll-steam calc(var(--beat) * 1.1) ease infinite;
+}
+.doll:is([data-motion="read"], [data-motion="write"]) .doll-head {
+  animation: doll-nod calc(var(--beat) * 3.5) ease infinite;
+}
+@keyframes doll-turn {
+  0%,
+  48% {
+    transform: scaleX(1);
+  }
+  80%,
+  96% {
+    transform: scaleX(-1);
+  }
+  0%,
+  99%,
+  100% {
+    opacity: 0;
+  }
+  14%,
+  82% {
+    opacity: 1;
+  }
+}
+@keyframes doll-write {
+  0%,
+  100% {
+    transform: translate(0, 0);
+  }
+  10% {
+    transform: translate(2px, -3px) rotate(3deg);
+  }
+  20% {
+    transform: translate(4px, 0);
+  }
+  30% {
+    transform: translate(6px, -3px) rotate(3deg);
+  }
+  40% {
+    transform: translate(8px, 0);
+  }
+  50% {
+    transform: translate(10px, -3px) rotate(3deg);
+  }
+  60% {
+    transform: translate(12px, 0);
+  }
+  70% {
+    transform: translate(14px, -3px) rotate(3deg);
+  }
+  80% {
+    transform: translate(16px, 0);
+  }
+  90% {
+    transform: translate(7px, -6px) rotate(-5deg);
+  }
+}
+@keyframes doll-stroke {
+  0% {
+    stroke-dashoffset: 28;
+  }
+  80%,
+  100% {
+    stroke-dashoffset: 0;
+  }
+  92% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes doll-sip {
+  0%,
+  20%,
+  85%,
+  100% {
+    transform: none;
+  }
+  40%,
+  58% {
+    transform: translate(-9px, -13px) rotate(-12deg);
+  }
+}
+@keyframes doll-steam {
+  0%,
+  100% {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  55% {
+    opacity: 1;
+    transform: translateY(-3px);
+  }
+}

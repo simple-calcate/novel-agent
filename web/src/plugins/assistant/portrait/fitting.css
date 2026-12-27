@@ -1,0 +1,148 @@
+.try-on {
+  margin: 6px 0;
+  --wash: color-mix(in srgb, var(--green) 6%, transparent);
+  --tint: color-mix(in srgb, var(--green) 12%, transparent);
+  border-block: 1px solid var(--line);
+  padding: 10px 0;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+}
+.try-on p {
+  margin: 0;
+}
+.try-title {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  min-height: 116px;
+}
+.vignette {
+  position: relative;
+  display: grid;
+  place-items: center;
+  color: var(--green);
+  flex: none;
+  width: 116px;
+  aspect-ratio: 1;
+}
+.vignette[data-paused] .doll * {
+  animation-play-state: paused !important;
+}
+.vignette svg:first-child {
+  width: 100%;
+  height: 100%;
+  position: absolute;
+  inset: 0;
+}
+.vignette .doll {
+  width: 86%;
+  position: relative;
+  filter: drop-shadow(0 3px 2px #25343614);
+}
+.try-title h3 {
+  font: 600 21px/1.4 var(--serif, "Noto Serif CJK SC", serif);
+  letter-spacing: 0.07em;
+  margin: 0 0 4px;
+}
+.try-title small,
+.book-only {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+  line-height: 1.6;
+}
+.try-title p {
+  font-size: 12px;
+  line-height: 1.66;
+}
+.scene-switch {
+  margin-top: 8px;
+  background: var(--wash);
+  border-radius: 12px;
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  padding: 3px;
+}
+.scene-switch button {
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  color: var(--muted);
+  padding: 4px 0;
+  line-height: 1.55;
+}
+.scene-switch button:hover {
+  color: var(--green);
+}
+.scene-switch button[aria-pressed="true"] {
+  background: var(--tint);
+  color: var(--green);
+}
+.scene-switch b {
+  font-weight: 550;
+  font-size: 12px;
+  color: var(--ink);
+}
+.try-on .audition {
+  font: 14px/1.75 var(--serif, "Noto Serif CJK SC", serif);
+  margin: 9px 0;
+  color: var(--ink);
+}
+.try-on .book-only {
+  margin-bottom: 9px;
+}
+.fitting-actions,
+.fitting-actions button,
+.wearing {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--green);
+  flex-wrap: wrap;
+}
+.fitting-actions button {
+  border-radius: 8px;
+  padding: 6px 7px;
+  min-height: 31px;
+  justify-content: center;
+}
+.fitting-actions button:hover {
+  background: var(--wash);
+}
+.fitting-actions button.put-on {
+  padding: 6px 18px;
+  background: var(--green);
+  color: var(--surface, var(--paper));
+}
+.fitting-actions button.put-on:hover {
+  opacity: 0.9;
+}
+.fitting-actions .love[aria-pressed="true"] {
+  color: var(--red, var(--alert));
+}
+.fitting-actions button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.wearing {
+  margin-inline-start: 5px;
+}
+@media (max-width: 355px) {
+  .try-title {
+    gap: 8px;
+  }
+  .try-title .vignette {
+    width: 93px;
+  }
+  .fitting-actions {
+    gap: 2px;
+  }
+  .fitting-actions button {
+    padding-inline: 4px;
+  }
+}

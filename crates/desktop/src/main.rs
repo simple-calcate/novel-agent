@@ -25,6 +25,16 @@ async fn assistant_chat(
         .map_err(Fault::invalid)
 }
 #[tauri::command]
+async fn assistant_portrait(
+    window: WebviewWindow,
+    request: yanzhou_assistant::Portrait,
+) -> Result<String> {
+    companion::editor(&window)?;
+    yanzhou_assistant::portrait(request)
+        .await
+        .map_err(Fault::invalid)
+}
+#[tauri::command]
 fn assistant_cancel(window: WebviewWindow, id: String) -> Result<()> {
     companion::editor(&window)?;
     yanzhou_assistant::cancel(&id);
@@ -161,6 +171,7 @@ fn main() {
             save_text,
             save_export,
             assistant_chat,
+            assistant_portrait,
             assistant_cancel
         ])
         .run(tauri::generate_context!())

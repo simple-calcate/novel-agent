@@ -163,6 +163,7 @@ export interface UiState {
   growth?: Growth;
   savingGrowth?: boolean;
   assistantOpen?: boolean;
+  assistantName?: string;
   floating?: boolean;
   changingFloat?: boolean;
   assistantRequest?: { prompt: string; label: string; selection: boolean };
@@ -172,6 +173,15 @@ export interface UiState {
 const saved: Status = { state: "saved", message: "", durable: true };
 export class Studio {
   private listeners = new Set<() => void>();
+  private bookCleanup = new Set<(id: string) => void>();
+  // Modules storing book-scoped preferences can discard them on permanent
+  // erasure. Moving a book to the trash must leave these preferences intact.
+  onBookErased = (fn: (id: string) => void) => {
+    this.bookCleanup.add(fn);
+    return () => {
+      this.bookCleanup.delete(fn);
+    };
+  };
   private state: UiState;
   private toasting?: ReturnType<typeof setTimeout>;
   private queue?: SaveQueue;
@@ -1034,22 +1044,28 @@ export class Studio {
     this.show({
       type: "confirm",
       title: "永久删除《" + book.details.title + "》？",
-      info: "该作品的正文、素材、全部轨迹和每日字数都将从书房删除，无法还原。",
+      info: "这本书的正文、素材、轨迹、每日字数和书中搭档收藏将永久删除，无法还原。",
       button: "永久删除",
       danger: true,
       action: async () => {
         await call("book.erase", bookVersion(book));
         this.positions.forget(book.id);
+        const clearPreferences = [
+          ...this.bookCleanup,
+          (id: string) => clearArt(this.boot.workspace + ":" + id),
+          (id: string) => {
+            const key = this.prefKey + ":publication:" + id;
+            localStorage.removeItem(key);
+            localStorage.removeItem(key + ":url");
+          },
+        ];
+        const cleanup = await Promise.allSettled(
+          clearPreferences.map(async (clear) => clear(book.id)),
+        );
         await Promise.all([this.refresh(), this.refreshGrowth()]);
-        try {
-          const key = this.prefKey + ":publication:" + book.id;
-          localStorage.removeItem(key);
-          localStorage.removeItem(key + ":url");
-          await clearArt(this.boot.workspace + ":" + book.id);
-          this.toast("已删除作品");
-        } catch {
-          this.toast("作品已删除，无法移除本机题图或发布偏好。", true);
-        }
+        if (cleanup.some((r) => r.status === "rejected"))
+          this.toast("作品已删除，部分本机题图或作品偏好未能移除。", true);
+        else this.toast("已删除作品");
       },
     });
   }

@@ -16,13 +16,18 @@ import {
   X,
 } from "lucide-react";
 import { control, observe, type ConversationView } from "./floating";
-import { Egret } from "./Egret";
+import { Avatar } from "./portrait/Avatar";
+import { original, same } from "./portrait/profile";
+import { Fitting } from "./portrait/Fitting";
 import "./float.css";
 
 function FloatView() {
   const [expanded, expand] = useState(false);
   const [state, apply] = useState<ConversationView>();
   const [text, write] = useState("");
+  const [editing, edit] = useState("");
+  const base = state?.turns.find((t) => t.id === editing)?.offer;
+  const latest = state?.turns.at(-1);
   const [error, fail] = useState("");
   const input = useRef<HTMLTextAreaElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
@@ -39,12 +44,14 @@ function FloatView() {
       (view) => {
         if (session.current !== view.session) {
           write("");
+          edit("");
           inflight.current = "";
           session.current = view.session;
         }
         const accepted = inflight.current;
         if (accepted && accepted === view.turns.at(-1)?.question) {
           write((t) => (t.trim() === accepted ? "" : t));
+          edit("");
           inflight.current = "";
         }
         fail("");
@@ -57,7 +64,16 @@ function FloatView() {
   useEffect(() => {
     if (!expanded) return;
     if (scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
-  }, [expanded, state]);
+  }, [
+    expanded,
+    latest?.id,
+    latest?.answer,
+    latest?.note,
+    latest?.error,
+    latest?.uses.length,
+    !!latest?.offer,
+    state?.waiting,
+  ]);
   useEffect(() => {
     if (expanded) input.current?.focus();
   }, [expanded, state?.session]);
@@ -105,7 +121,7 @@ function FloatView() {
   const submit = () => {
     if (
       !text.trim() ||
-      !state?.model ||
+      !state ||
       state.disabled ||
       state.review ||
       state.waiting
@@ -113,10 +129,21 @@ function FloatView() {
       return;
     inflight.current = text.trim();
     const question = inflight.current;
-    void control("ask", { text: question, session: state.session }).catch(
-      failed,
-    );
+    if (editing && !base) {
+      edit("");
+      fail("这一版已经滑出小窗，请回到砚舟继续改。");
+      return;
+    }
+    void control("ask", {
+      text: question,
+      session: state.session,
+      turn: editing || undefined,
+    }).catch(failed);
   };
+  const live = state?.live ?? original;
+  useEffect(() => {
+    document.title = live.name + " · 砚舟";
+  }, [live.name]);
   if (!expanded)
     return (
       <button
@@ -124,14 +151,14 @@ function FloatView() {
         onPointerDown={down}
         onMouseDown={down}
         onPointerMove={move}
-        title="小鹭 · 点一下聊聊，按住拖动"
-        aria-label="展开桌面小鹭"
+        title={live.name + " · 点一下聊聊，按住拖动"}
+        aria-label={"展开桌面" + live.name}
         onClick={(e) => {
           if (!start.current?.dragging || !e.detail) change(true);
           start.current = undefined;
         }}
       >
-        <Egret />
+        <Avatar p={live} scene={state?.scene} />
       </button>
     );
   const connected = !!state?.model;
@@ -145,9 +172,9 @@ function FloatView() {
           onMouseDown={down}
           onPointerMove={move}
         >
-          <Egret />
+          <Avatar p={live} scene={state?.scene} />
           <div>
-            <b>小鹭</b>
+            <b>{live.name}</b>
             <small>{state?.book || "砚舟"}</small>
           </div>
           <GripHorizontal size={15} />
@@ -181,7 +208,7 @@ function FloatView() {
             <p>
               {connected
                 ? "可以接着聊刚才那一段。需要参考原稿或采纳建议时，回到砚舟就能继续。"
-                : "在砚舟里连接自己的模型，之后可以在这里继续聊。"}
+                : "可以先说「变成一只小狐狸，叫你阿绯」。在砚舟连接模型后，也能一起聊写作。"}
             </p>
           </div>
         )}
@@ -192,6 +219,38 @@ function FloatView() {
               <small key={i}>{s}</small>
             ))}
             {t.answer && <p className="answer">{t.answer}</p>}
+            {t.note && <p className="answer">{t.note}</p>}
+            {t.offer && (
+              <Fitting
+                offer={t.offer}
+                worn={same(t.offer.p, live)}
+                locked={state.disabled || state.waiting}
+                wear={() =>
+                  void control("wear", {
+                    turn: t.id,
+                    session: state.session,
+                  }).catch(failed)
+                }
+                edit={
+                  state.review
+                    ? undefined
+                    : () => {
+                        edit(t.id);
+                        input.current?.focus();
+                      }
+                }
+              />
+            )}
+            {t.choose && (
+              <button
+                type="button"
+                className="return"
+                onClick={() => change(false, true, t.id)}
+              >
+                {t.choose === "cast" ? "回砚舟选人物" : "回砚舟看收藏"}
+                <ArrowUpRight size={14} />
+              </button>
+            )}
             {t.error && <p className="warning">{t.error}</p>}
             {!!t.drafts && (
               <button
@@ -203,19 +262,37 @@ function FloatView() {
             )}
           </section>
         ))}
-        {state?.waiting && <small>小鹭正在想…</small>}
+        {state?.waiting && <small>{live.name}正在想…</small>}
         {error && <p className="warning">{error}</p>}
       </div>
       <footer>
-        {connected && (!locked || state?.waiting) ? (
+        {state && (!locked || state.waiting) ? (
           <>
-            <button
-              className="scope"
-              title="回到稿纸调整授权"
-              onClick={() => change(false, true)}
-            >
-              {state?.scope} · {state?.model} <ArrowUpRight size={12} />
-            </button>
+            {base ? (
+              <button
+                className="scope editing-profile"
+                type="button"
+                title="取消修改搭档"
+                onClick={() => {
+                  edit("");
+                  input.current?.focus();
+                }}
+              >
+                调整{base.p.name} · {connected ? "只发描述和造型" : "本机试装"}
+                <X size={12} />
+              </button>
+            ) : (
+              <button
+                className="scope"
+                title="回到稿纸调整授权"
+                onClick={() => change(false, true)}
+              >
+                {connected
+                  ? state.scope + " · " + state.model
+                  : "本机试装 · 回砚舟连接模型"}{" "}
+                <ArrowUpRight size={12} />
+              </button>
+            )}
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -227,7 +304,11 @@ function FloatView() {
                 aria-label="桌面提问"
                 rows={2}
                 maxLength={8000}
-                placeholder="和小鹭说说…"
+                placeholder={
+                  base
+                    ? "想怎么改" + base.p.name + "？"
+                    : "和" + live.name + "说说…"
+                }
                 value={text}
                 onChange={(e) => write(e.target.value)}
                 onKeyDown={(e) => {

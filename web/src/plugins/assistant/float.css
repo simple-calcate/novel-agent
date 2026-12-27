@@ -78,42 +78,6 @@ button:disabled {
 .bird:hover .egret {
   transform: translateY(-2px) rotate(-5deg);
 }
-.egret-head,
-.egret-breath,
-.egret-eye {
-  transform-origin: center;
-  transform-box: fill-box;
-}
-.bird .egret-breath {
-  animation: breathing 5s ease-in-out infinite;
-}
-.bird .egret-eye {
-  animation: blink 5s ease infinite;
-}
-.bird.waiting .egret-head {
-  animation: thinking 1.4s ease-in-out infinite;
-}
-@keyframes breathing {
-  50% {
-    transform: translateY(-1px) scaleY(1.025);
-  }
-}
-@keyframes blink {
-  0%,
-  71%,
-  76%,
-  100% {
-    transform: scaleY(1);
-  }
-  73% {
-    transform: scaleY(0.05);
-  }
-}
-@keyframes thinking {
-  50% {
-    transform: rotate(8deg);
-  }
-}
 .float-chat {
   margin: 5px;
   display: flex;
@@ -296,4 +260,16 @@ textarea {
     animation: none !important;
     transition: none !important;
   }
+}
+.grip b {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.float-log .try-on {
+  margin: 6px 0;
+}
+.float-log .try-on p {
+  white-space: normal;
 }

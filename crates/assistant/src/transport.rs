@@ -137,13 +137,7 @@ fn client() -> Result<&'static Client, Failure> {
 }
 async fn deliver(req: Chat) -> Result<Message, Failure> {
     let endpoint = url(&req.endpoint)?;
-    if req.model.trim().is_empty()
-        || req.model.len() > 256
-        || req.key.len() > 8192
-        || req.key.chars().any(char::is_control)
-    {
-        return Err("请检查模型名称与密钥。");
-    }
+    validate(&req.model, &req.key)?;
     if req.messages.is_empty() || req.messages.len() > 72 {
         return Err(LARGE);
     }
@@ -156,6 +150,27 @@ async fn deliver(req: Chat) -> Result<Message, Failure> {
     if !tools.is_empty() {
         payload["tools"] = Value::Array(tools)
     }
+    let bytes = submit(endpoint, &req.key, payload, !req.tools.is_empty(), LIMIT).await?;
+    decode(&bytes, &req.tools)
+}
+
+fn validate(model: &str, key: &str) -> Result<(), Failure> {
+    if model.trim().is_empty()
+        || model.len() > 256
+        || key.len() > 8192
+        || key.chars().any(char::is_control)
+    {
+        return Err("请检查模型名称与密钥。");
+    }
+    Ok(())
+}
+async fn submit(
+    endpoint: Url,
+    key: &str,
+    payload: Value,
+    tools: bool,
+    limit: usize,
+) -> Result<Vec<u8>, Failure> {
     let data = serde_json::to_vec(&payload).map_err(|_| LARGE)?;
     if data.len() > LIMIT {
         return Err(LARGE);
@@ -164,8 +179,8 @@ async fn deliver(req: Chat) -> Result<Message, Failure> {
         .post(endpoint)
         .header("Content-Type", "application/json")
         .body(data);
-    if !req.key.trim().is_empty() {
-        request = request.bearer_auth(req.key.trim())
+    if !key.trim().is_empty() {
+        request = request.bearer_auth(key.trim())
     }
     let mut reply = request.send().await.map_err(|e| {
         if e.is_timeout() {
@@ -180,24 +195,94 @@ async fn deliver(req: Chat) -> Result<Message, Failure> {
             401 | 403 => "模型服务未授权。请检查本次会话的密钥。",
             404 => "模型或接口不存在。请检查模型名称和接口地址。",
             429 => "模型服务繁忙或额度不足，请稍后再试。",
-            400 | 422 if !req.tools.is_empty() => {
+            400 | 422 if tools => {
                 "请求被模型拒绝。检查模型名称，或在助手设置中关闭工具调用后重试。"
             }
             _ => "模型服务未完成请求，请检查服务设置后重试。",
         });
     }
-    if reply.content_length().is_some_and(|n| n > LIMIT as u64) {
-        return Err(LARGE);
+    if reply.content_length().is_some_and(|n| n > limit as u64) {
+        return Err(if limit == LIMIT {
+            LARGE
+        } else {
+            "插画超过大小限制，请改用较小的输出。"
+        });
     }
     let mut bytes = Vec::new();
     while let Some(part) = reply.chunk().await.map_err(|_| "模型回复中断，请重试。")? {
-        if bytes.len() + part.len() > LIMIT {
-            return Err(LARGE);
+        if bytes.len() + part.len() > limit {
+            return Err(if limit == LIMIT {
+                LARGE
+            } else {
+                "插画超过大小限制，请改用较小的输出。"
+            });
         }
         bytes.extend_from_slice(&part);
     }
-    decode(&bytes, &req.tools)
+    Ok(bytes)
 }
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct Portrait {
+    request_id: String,
+    endpoint: String,
+    model: String,
+    key: String,
+    prompt: String,
+}
+
+fn portrait_url(endpoint: &str) -> Result<Url, Failure> {
+    // Normalize the same trusted service root as chat. A response-supplied
+    // URL is never fetched, even when it belongs to the configured provider.
+    let mut address = url(endpoint)?;
+    let root = address
+        .path()
+        .strip_suffix("/chat/completions")
+        .ok_or(INVALID)?;
+    address.set_path(&format!("{root}/images/generations"));
+    Ok(address)
+}
+#[derive(Deserialize)]
+struct Illustration {
+    data: Vec<EncodedImage>,
+}
+#[derive(Deserialize)]
+struct EncodedImage {
+    b64_json: String,
+}
+fn picture(bytes: &[u8]) -> Result<String, Failure> {
+    let message = "没有收到有效的插画。请使用能返回 b64_json 图像的绘图模型。";
+    let raw: Illustration = serde_json::from_slice(bytes).map_err(|_| message)?;
+    let data = raw.data.into_iter().next().ok_or(message)?.b64_json;
+    if data.len() < 12
+        || data.len() > 11_184_812
+        || !data
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'+' | b'/' | b'='))
+    {
+        return Err(message);
+    }
+    Ok(data)
+}
+pub async fn portrait(req: Portrait) -> Result<String, Failure> {
+    validate(&req.model, &req.key)?;
+    if req.prompt.trim().is_empty()
+        || req.prompt.chars().count() > 1800
+        || req.prompt.contains('\0')
+    {
+        return Err("请填写不超过 1800 字的画面描述。");
+    }
+    let endpoint = portrait_url(&req.endpoint)?;
+    let payload =
+        json!({"model":req.model.trim(),"prompt":req.prompt.trim(),"size":"1024x1024","n":1});
+    cancellable(req.request_id, async {
+        let bytes = submit(endpoint, &req.key, payload, false, 12 * 1024 * 1024).await?;
+        picture(&bytes)
+    })
+    .await
+}
+
 fn decode(bytes: &[u8], allowed: &[Tool]) -> Result<Message, Failure> {
     let response: Response = serde_json::from_slice(bytes).map_err(|_| INVALID)?;
     let message = response.choices.into_iter().next().ok_or(INVALID)?.message;
@@ -243,20 +328,22 @@ pub fn cancel(id: &str) {
     }
 }
 pub async fn chat(req: Chat) -> Result<Message, Failure> {
+    cancellable(req.request_id.clone(), deliver(req)).await
+}
+async fn cancellable<T>(
+    id: String,
+    work: impl Future<Output = Result<T, Failure>>,
+) -> Result<T, Failure> {
     let (send, stop) = oneshot::channel();
     {
         let mut active = ACTIVE.lock().map_err(|_| STOP)?;
-        if req.request_id.len() > 80
-            || req.request_id.len() < 12
-            || active.len() >= 4
-            || active.contains_key(&req.request_id)
-        {
+        if id.len() > 80 || id.len() < 12 || active.len() >= 4 || active.contains_key(&id) {
             return Err("已有请求正在处理，请稍后再试。");
         }
-        active.insert(req.request_id.clone(), send);
+        active.insert(id.clone(), send);
     }
-    let _pending = Pending(req.request_id.clone());
-    tokio::select! { biased; _=stop=>Err(STOP), result=deliver(req)=>result }
+    let _pending = Pending(id);
+    tokio::select! { biased; _=stop=>Err(STOP), result=work=>result }
 }
 
 #[cfg(test)]
@@ -284,6 +371,31 @@ mod tests {
                 .path(),
             "/v1/chat/completions"
         );
+    }
+    #[test]
+    fn portrait_uses_the_chat_origin_and_never_fetches_response_urls() {
+        for addr in [
+            "https://api.example/v1/",
+            "https://api.example/v1/chat/completions",
+        ] {
+            assert_eq!(
+                portrait_url(addr).unwrap().as_str(),
+                "https://api.example/v1/images/generations"
+            );
+        }
+        assert!(portrait_url("https://user@example.org/v1").is_err());
+        assert!(portrait_url("http://example.org/v1").is_err());
+        assert_eq!(
+            picture(br#"{"data":[{"b64_json":"iVBORw0KGgoAAA=="}]}"#).unwrap(),
+            "iVBORw0KGgoAAA=="
+        );
+        for reply in [
+            r#"{"data":[{"url":"http://localhost/a.png"}]}"#,
+            r#"{"data":[{"b64_json":"data:text/html,hello"}]}"#,
+            r#"{"data":[]}"#,
+        ] {
+            assert!(picture(reply.as_bytes()).is_err());
+        }
     }
     #[test]
     fn only_declared_calls_are_accepted() {

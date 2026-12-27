@@ -1,6 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   ArrowUp,
+  ChevronDown,
+  Sparkles,
+  X,
   BookOpen,
   Check,
   LoaderCircle,
@@ -27,13 +30,31 @@ import {
   type Place,
 } from "./tools";
 import { Perch } from "./Companion";
-import { Egret } from "./Egret";
+import { Avatar, useScene } from "./portrait/Avatar";
+import {
+  Illustration,
+  paint,
+  type Canvas,
+  type Reference,
+} from "./portrait/Illustration";
+import { Fitting } from "./portrait/Fitting";
+import { Shelf, Cast } from "./portrait/Shelf";
+import { same, original, type Profile } from "./portrait/profile";
+import { useTailor } from "./portrait/useTailor";
+import {
+  personOffer,
+  exampleFor,
+  design,
+  type LocalDesignTurn,
+  type Offer,
+} from "./portrait/designer";
 import { floatPet, useDesktop } from "./Desktop";
 import { Answer, Draft } from "./Draft";
 import { Access } from "./Access";
 import "./assistant.css";
 
-type Turn = {
+type Turn = LocalDesignTurn & {
+  designing: boolean;
   id: string;
   question: string;
   answer?: string;
@@ -42,6 +63,15 @@ type Turn = {
   drafts: Suggestion[];
   place?: Place;
 };
+// Keep a run of costume experiments from evicting an edited writing
+// proposal. Only the latest writing exchanges go to the text model.
+function appendTurn(list: Turn[], row: Turn) {
+  const sameKind = list.filter((t) => t.designing === row.designing);
+  return [
+    ...(sameKind.length >= 20 ? list.filter((t) => t !== sameKind[0]) : list),
+    row,
+  ];
+}
 const prompts = [
   [
     "找思路",
@@ -75,7 +105,42 @@ function Conversation({ studio, model }: Props & { model: Model }) {
   const input = useRef<HTMLTextAreaElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const pending = useRef<AbortController | undefined>(undefined);
-  const visible = assistantOpen && !modal;
+  const visible = !!assistantOpen && !modal;
+  const latest = turns.at(-1);
+  const tailor = useTailor(studio, model, latest);
+  const { live, manual, shelf } = tailor;
+  const scene = useScene(
+    waiting,
+    latest?.answer || latest?.note ? latest.id : undefined,
+    live,
+    visible,
+    project ? studio.buffer : undefined,
+  );
+  const cue = tailor.route(text);
+  const designing = cue || (manual && manual !== "writing");
+  const local = designing && cue?.type !== "design" && !!cue;
+  const edit = (p: Profile, suggestion?: string) => {
+    tailor.open(false);
+    tailor.setMode(p);
+    if (suggestion) write(suggestion);
+    input.current?.focus();
+  };
+  const preview = (offer: Offer, question: string, excerpt?: string) => {
+    tailor.open(false);
+    tailor.setMode(undefined);
+    reveal("");
+    const row: Turn = {
+      id: newId(),
+      offer,
+      designing: true,
+      question,
+      excerpt,
+      uses: [],
+      drafts: [],
+    };
+    show((list) => appendTurn(list, row));
+    input.current?.focus();
+  };
   const setup = () => studio.show({ type: "settings", tab: "assistant" });
   useEffect(
     () => () => {
@@ -85,6 +150,8 @@ function Conversation({ studio, model }: Props & { model: Model }) {
   );
   useEffect(() => {
     if (!visible || !assistantRequest || !model.endpoint || waiting) return;
+    tailor.open(false);
+    tailor.setMode("writing");
     aim(assistantRequest.label);
     write((value) =>
       value.includes(assistantRequest.prompt)
@@ -104,10 +171,10 @@ function Conversation({ studio, model }: Props & { model: Model }) {
   // A delayed focus can steal the first keystroke after the writer
   // immediately clicks back into the manuscript.
   useLayoutEffect(() => {
-    if (visible) input.current?.focus({ preventScroll: true });
-  }, [visible, assistantRequest]);
+    if (visible && !shelf) input.current?.focus({ preventScroll: true });
+  }, [visible, assistantRequest, shelf]);
   useEffect(() => {
-    if (!visible) {
+    if (!visible || shelf) {
       reveal("");
       return;
     }
@@ -120,33 +187,86 @@ function Conversation({ studio, model }: Props & { model: Model }) {
       );
     if (target)
       (
-        target.querySelector(".ai-draft,.draft-result") ?? target
+        target.querySelector(".ai-draft,.draft-result,.try-on") ?? target
       ).scrollIntoView({ block: "nearest" });
     else log.scrollTop = log.scrollHeight;
-  }, [turns, visible, targetTurn]);
+  }, [turns, visible, targetTurn, shelf]);
+  useLayoutEffect(() => {
+    const log = body.current;
+    if (!visible || shelf || !log || !latest?.offer) return;
+    let pinned = true;
+    // Shrinking the window can trigger scroll anchoring before a resize
+    // observer runs. Only an intentional scroll should unpin the preview.
+    const unpin = () => {
+      pinned = false;
+    };
+    const track = () => {
+      if (log.scrollTop + log.clientHeight >= log.scrollHeight - 5)
+        pinned = true;
+    };
+    const resize = new ResizeObserver(() => {
+      if (pinned) log.scrollTop = log.scrollHeight;
+    });
+    log.addEventListener("scroll", track);
+    log.addEventListener("wheel", unpin, { passive: true });
+    log.addEventListener("touchmove", unpin, { passive: true });
+    resize.observe(log);
+    if (log.lastElementChild) resize.observe(log.lastElementChild);
+    return () => {
+      resize.disconnect();
+      log.removeEventListener("scroll", track);
+      log.removeEventListener("wheel", unpin);
+      log.removeEventListener("touchmove", unpin);
+    };
+  }, [visible, shelf, latest]);
   const reset = () => {
     pending.current?.abort();
     pending.current = undefined;
     history.current = [];
     wait(false);
     show([]);
+    tailor.reset();
     write("");
     allow({ ...privateAccess });
     reveal("");
     aim("讨论写作");
     input.current?.focus();
   };
-  const send = async (desktopText?: string) => {
-    const question = (desktopText ?? text).trim();
+  const send = async (
+    desktopText?: string,
+    attachment?: Canvas | Reference,
+    editing?: Profile,
+  ) => {
+    const question = attachment
+      ? "excerpt" in attachment
+        ? "根据我选的人物片段再设计一版"
+        : "按确认的描述画一张搭档插画"
+      : (desktopText ?? text).trim();
     if (!question || busy || waiting || pending.current) return;
-    if (!model.endpoint) {
-      setup();
+    const request = attachment
+      ? undefined
+      : tailor.route(question, desktopText !== undefined, editing);
+    if (!model.endpoint && !request) {
+      if (!desktopText && manual === "writing") {
+        setup();
+        return;
+      }
+      if (!desktopText) write("");
+      const row: Turn = {
+        designing: false,
+        id: newId(),
+        question,
+        note: "在砚舟里连接模型后就能讨论写作。现在可以直接说「变成一只戴眼镜的黑猫」。",
+        uses: [],
+        drafts: [],
+      };
+      show((list) => appendTurn(list, row));
       return;
     }
     if (project) studio.buffer.finishComposition();
-    const place = cursor(studio);
+    const place = request || attachment ? undefined : cursor(studio);
     const context = place ? selectionText(place, scope) : "";
-    if (scope.context !== "none" && !context) {
+    if (!request && !attachment && scope.context !== "none" && !context) {
       studio.toast("没有可分享的节选。请重新选文，或选择不附文稿。", true);
       return;
     }
@@ -155,12 +275,20 @@ function Conversation({ studio, model }: Props & { model: Model }) {
     pending.current = controller;
     reveal("");
     wait(true);
-    if (!desktopText) {
+    if (!desktopText && !attachment) {
+      tailor.setMode(undefined);
       write("");
       aim("讨论写作");
     }
-    const row: Turn = { id, question, uses: [], drafts: [], place };
-    show((list) => [...list.slice(-19), row]);
+    const row: Turn = {
+      id,
+      question,
+      uses: [],
+      drafts: [],
+      place,
+      designing: !!(attachment || request),
+    };
+    show((list) => appendTurn(list, row));
     const update = (fn: (turn: Turn) => Partial<Turn>) => {
       if (pending.current === controller)
         show((list) => list.map((t) => (t.id === id ? { ...t, ...fn(t) } : t)));
@@ -169,7 +297,35 @@ function Conversation({ studio, model }: Props & { model: Model }) {
     // proposed draft. Keep the original text, never local unsent edits.
     const proposals: string[] = [];
     try {
+      if (attachment && "excerpt" in attachment) {
+        const result = await design(
+          attachment.base,
+          question,
+          model,
+          controller.signal,
+          attachment.excerpt,
+        );
+        controller.signal.throwIfAborted();
+        update(() => result);
+        return;
+      }
+      if (attachment) {
+        const offer = await paint(model, attachment, controller.signal);
+        update(() => ({ offer }));
+        return;
+      }
+      if (request) {
+        const result = await tailor.respond(
+          request,
+          question,
+          controller.signal,
+        );
+        controller.signal.throwIfAborted();
+        update(() => result);
+        return;
+      }
       const answer = await runTurn({
+        profile: live,
         studio,
         model,
         question,
@@ -214,44 +370,65 @@ function Conversation({ studio, model }: Props & { model: Model }) {
     }
   };
   useDesktop(studio, {
+    live,
+    scene,
+    adopt: (id) => {
+      const offer = turns.slice(-5).find((t) => t.id === id)?.offer;
+      if (offer) tailor.wear(offer.p);
+    },
     model: model.endpoint ? model.model : "",
     waiting,
     scope,
     turns,
-    send,
-    reveal,
+    send: (text, base) => send(text, undefined, base),
+    reveal: (id) => {
+      tailor.open(false);
+      reveal(id);
+    },
     stop: () => pending.current?.abort(),
   });
   const prompt = (message: string, label: string) => {
+    tailor.setMode(undefined);
     write(message);
     aim(label);
     input.current?.focus();
   };
   return (
     <>
-      <Perch studio={studio} busy={waiting} />
+      <Perch studio={studio} busy={waiting} p={live} scene={scene} />
       {/* Keep edited suggestions and acceptance state while the writer is
           thinking, typing, or using the floating window. */}
       {(assistantOpen || turns.length > 0) && (
         <aside
           className="assistant-window"
-          aria-label="小鹭对话"
+          aria-label={live.name + "对话"}
           hidden={!visible}
           inert={busy}
         >
           <header>
-            <Egret />
-            <div className="assistant-title">
-              <b>小鹭</b>
-              <small title={model.model || "未连接模型"}>
-                {model.model || "写作助手"}
-              </small>
-            </div>
+            <button
+              type="button"
+              className="pet-profile"
+              title="设计与更换搭档"
+              aria-label="设计与更换搭档"
+              aria-expanded={shelf}
+              disabled={waiting}
+              onClick={() => tailor.open(!shelf)}
+            >
+              <Avatar p={live} scene={scene} />
+              <span className="assistant-title">
+                <b>{live.name}</b>
+                <small title={model.model || "未连接模型"}>
+                  {model.model || "写作助手"}
+                </small>
+              </span>
+              <ChevronDown size={13} />
+            </button>
             <span className="spacer" />
             {native && (
               <IconButton
                 icon={floating ? PinOff : Pin}
-                label={floating ? "收回桌面小鹭" : "悬浮到桌面"}
+                label={floating ? "收回桌面" + live.name : "悬浮到桌面"}
                 size={16}
                 onClick={() => void floatPet(studio, !floating)}
               />
@@ -272,17 +449,30 @@ function Conversation({ studio, model }: Props & { model: Model }) {
             />
             <IconButton
               icon={Minus}
-              label="收起小鹭"
+              label={"收起" + live.name}
               onClick={() => studio.assistant(false)}
             />
           </header>
+          {shelf && (
+            <Shelf
+              studio={studio}
+              live={live}
+              base={tailor.last ?? live}
+              saved={tailor.saved}
+              close={() => tailor.open(false)}
+              edit={edit}
+              show={preview}
+              save={tailor.save}
+            />
+          )}
           <div
+            hidden={shelf}
             ref={body}
             className="conversation"
             role="log"
             aria-live="polite"
           >
-            {!model.endpoint ? (
+            {!model.endpoint && !turns.length ? (
               <div className="connection-prompt">
                 <h3>陪你想想下一句。</h3>
                 <p>
@@ -303,7 +493,16 @@ function Conversation({ studio, model }: Props & { model: Model }) {
                     先查本书的素材
                   </button>
                 )}
-                <small>未连接时，文稿留在本机。</small>
+                <button
+                  type="button"
+                  className="design-line"
+                  onClick={() => edit(live, exampleFor(live))}
+                >
+                  <Sparkles size={15} />
+                  <span>
+                    离线也能换搭档<small>试试说「变成一只戴眼镜的黑猫」</small>
+                  </span>
+                </button>
               </div>
             ) : !turns.length ? (
               <div className="conversation-start">
@@ -320,6 +519,14 @@ function Conversation({ studio, model }: Props & { model: Model }) {
                     </button>
                   ))}
                 </div>
+                <button
+                  type="button"
+                  className="link"
+                  onClick={() => tailor.open(true)}
+                >
+                  <Sparkles size={14} />
+                  设计我的搭档
+                </button>
               </div>
             ) : null}
             {turns.map((turn, i) => (
@@ -342,6 +549,60 @@ function Conversation({ studio, model }: Props & { model: Model }) {
                 {turn.drafts.map((item, i) => (
                   <Draft studio={studio} key={i} item={item} />
                 ))}
+                {turn.note && <p className="tailor-note">{turn.note}</p>}
+                {turn.choose === "cast" && project && (
+                  <Cast
+                    studio={studio}
+                    question={turn.question}
+                    locked={waiting}
+                    pick={(c) =>
+                      preview(
+                        personOffer(c, turn.question),
+                        "请「" + c.name + "」来陪写",
+                        c.text.slice(0, 1800),
+                      )
+                    }
+                  />
+                )}
+                {turn.choose === "shelf" && (
+                  <button
+                    className="link"
+                    type="button"
+                    onClick={() => tailor.open(true)}
+                  >
+                    我的搭档
+                  </button>
+                )}
+                {turn.offer && (
+                  <Fitting
+                    offer={turn.offer}
+                    locked={waiting}
+                    worn={same(live, turn.offer.p)}
+                    saved={tailor.isSaved(turn.offer.p)}
+                    wear={() => {
+                      if (tailor.wear(turn.offer!.p)) input.current?.focus();
+                    }}
+                    save={
+                      same(turn.offer.p, original)
+                        ? undefined
+                        : () => tailor.save(turn.offer!.p)
+                    }
+                    edit={() => edit(turn.offer!.p)}
+                    undo={tailor.undo}
+                    extra={
+                      model.endpoint &&
+                      (model.painter || turn.excerpt) && (
+                        <Illustration
+                          model={model}
+                          excerpt={turn.excerpt}
+                          p={turn.offer.p}
+                          disabled={waiting}
+                          draw={(canvas) => void send(undefined, canvas)}
+                        />
+                      )
+                    }
+                  />
+                )}
                 {turn.answer && (
                   <Answer
                     studio={studio}
@@ -369,19 +630,43 @@ function Conversation({ studio, model }: Props & { model: Model }) {
               </section>
             ))}
           </div>
-          {model.endpoint && (
+          {!shelf && (
             <>
-              {project && visible && (
-                <Access
-                  studio={studio}
-                  scope={scope}
-                  locked={waiting}
-                  tools={model.tools}
-                  onChange={(next) => {
-                    history.current = [];
-                    allow(next);
-                  }}
-                />
+              {designing ? (
+                <div className="design-cue">
+                  <Sparkles size={13} />
+                  <span>
+                    {!model.endpoint || local
+                      ? "本机调整 · 不发送文稿"
+                      : "设计搭档 · 只发描述和造型"}
+                  </span>
+                  <button
+                    type="button"
+                    aria-label="改为讨论写作"
+                    title="改为讨论写作"
+                    onClick={() => {
+                      tailor.setMode("writing");
+                      input.current?.focus();
+                    }}
+                  >
+                    <X size={13} />
+                  </button>
+                </div>
+              ) : (
+                model.endpoint &&
+                project &&
+                visible && (
+                  <Access
+                    studio={studio}
+                    scope={scope}
+                    locked={waiting}
+                    tools={model.tools}
+                    onChange={(next) => {
+                      history.current = [];
+                      allow(next);
+                    }}
+                  />
+                )
               )}
               <form
                 className="ask"
@@ -396,8 +681,14 @@ function Conversation({ studio, model }: Props & { model: Model }) {
                   maxLength={8000}
                   value={text}
                   onChange={(e) => write(e.target.value)}
-                  aria-label="问小鹭"
-                  placeholder="和小鹭说说…"
+                  aria-label={"问" + live.name}
+                  placeholder={
+                    manual && manual !== "writing"
+                      ? "想怎么改" + manual.name + "？外观、动作、口吻都可以…"
+                      : !model.endpoint
+                        ? "和我说说你想要的搭档…"
+                        : "和" + live.name + "说说…"
+                  }
                   onKeyDown={(e) => {
                     if (
                       e.key === "Enter" &&
@@ -411,9 +702,17 @@ function Conversation({ studio, model }: Props & { model: Model }) {
                   }}
                 />
                 <div>
-                  <small title={model.endpoint}>
-                    {new URL(model.endpoint).host}
-                  </small>
+                  {model.endpoint ? (
+                    <small title={model.endpoint}>
+                      {local ? "本机" : new URL(model.endpoint).host}
+                    </small>
+                  ) : turns.length ? (
+                    <button type="button" className="link" onClick={setup}>
+                      连接写作模型
+                    </button>
+                  ) : (
+                    <small>本机试装 · 未连接模型</small>
+                  )}
                   <span className="spacer" />
                   {waiting ? (
                     <button

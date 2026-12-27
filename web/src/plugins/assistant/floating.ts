@@ -1,7 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 
-export interface MessageView {
+import type { Profile, Scene } from "./portrait/profile";
+import type { DesignTurn } from "./portrait/designer";
+export interface MessageView extends DesignTurn {
   id: string;
   question: string;
   answer?: string;
@@ -10,6 +12,8 @@ export interface MessageView {
   drafts: number;
 }
 export interface ConversationView {
+  live: Profile;
+  scene: Scene;
   session: string;
   book: string;
   model: string;
@@ -21,7 +25,7 @@ export interface ConversationView {
   turns: MessageView[];
 }
 export type DesktopAction = {
-  type: "ready" | "closed" | "stop" | "return" | "ask";
+  type: "ready" | "closed" | "stop" | "return" | "ask" | "wear";
   session?: string;
   turn?: string;
   text?: string;

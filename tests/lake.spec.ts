@@ -542,3 +542,24 @@ test("千章长篇的交稿目录按需显示，序号、章名和平台待发�
   await btn(page, "回到稿纸").click();
   await expect(editor(page)).toHaveText("稿件1000");
 });
+test("没有打开作品时也能在空书房设计搭档，重开和新稿继承个人选择", async ({
+  page,
+}) => {
+  await page.route("**/api/v1/book.list", (route) =>
+    route.fulfill({ json: { result: [] } }),
+  );
+  await goto(page);
+  await btn(page, "小鹭写作助手").click();
+  await page
+    .locator(".ask textarea")
+    .fill("变成一只小白兔，叫你月饼。我打字时你就翻书。");
+  await page.locator(".ask textarea").press("Enter");
+  await expect(page.locator(".try-on")).toContainText("月饼");
+  await btn(page, "换上").click();
+  await btn(page, "收起月饼").click();
+  await page.reload();
+  await expect(btn(page, "月饼写作助手")).toBeVisible();
+  await btn(page, "写正文").click();
+  await expect(editor(page)).toBeFocused();
+  await expect(btn(page, "月饼写作助手")).toBeVisible();
+});

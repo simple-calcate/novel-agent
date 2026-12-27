@@ -6,10 +6,16 @@ import {
 } from "react";
 import { useStudio, type Props } from "../../host/studio";
 
-import { Egret } from "./Egret";
+import { Avatar } from "./portrait/Avatar";
+import type { Profile, Scene } from "./portrait/profile";
 type Position = { x: number; y: number };
 const clamp = (n: number) => Math.max(0, Math.min(1, n));
-export function Perch({ studio, busy }: Props & { busy: boolean }) {
+export function Perch({
+  studio,
+  busy,
+  p,
+  scene,
+}: Props & { busy: boolean; p: Profile; scene: Scene }) {
   const { prefs, page, focus, reading, panel, modal, assistantOpen, floating } =
     useStudio(studio);
   const storage = studio.prefKey + ":perch";
@@ -110,9 +116,9 @@ export function Perch({ studio, busy }: Props & { busy: boolean }) {
         start.current = undefined;
         setDrag(false);
       }}
-      aria-label="小鹭写作助手"
+      aria-label={p.name + "写作助手"}
       title={studio.commandTitle(
-        busy ? "小鹭正在思考" : "和小鹭聊聊 · 可拖动",
+        busy ? p.name + "正在思考" : "和" + p.name + "聊聊 · 可拖动",
         "assistant",
       )}
       onClick={(e) => {
@@ -120,7 +126,7 @@ export function Perch({ studio, busy }: Props & { busy: boolean }) {
         start.current = undefined;
       }}
     >
-      <Egret />
+      <Avatar p={p} scene={scene} />
       {busy && <i />}
     </button>
   );

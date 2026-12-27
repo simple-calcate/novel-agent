@@ -575,7 +575,7 @@ export function WriterStatus({ studio }: Props) {
           </span>
           <button
             className="ask-selection"
-            title="预览后向小鹭提问"
+            title={"预览后向" + (studio.get().assistantName ?? "小鹭") + "提问"}
             onClick={() =>
               studio.askAbout(
                 thoughtSelected ? "讨论思路" : "讨论选文",
@@ -586,8 +586,8 @@ export function WriterStatus({ studio }: Props) {
               )
             }
           >
-            <MessageSquareText size={13} />
-            问小鹭
+            <MessageSquareText size={13} />问
+            {studio.get().assistantName ?? "小鹭"}
           </button>
         </>
       ) : (

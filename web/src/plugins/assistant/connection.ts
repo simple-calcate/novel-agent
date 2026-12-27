@@ -7,6 +7,7 @@ import { newId } from "../../host/queue";
 export interface Model {
   endpoint: string;
   model: string;
+  painter?: string;
   key: string;
   tools: boolean;
 }
@@ -40,6 +41,8 @@ class Connection {
           endpoint: validateEndpoint(saved.endpoint),
           model: saved.model,
           tools: saved.tools !== false,
+          painter:
+            typeof saved.painter === "string" ? saved.painter.trim() : "",
           key: "",
         };
     } catch {
@@ -56,7 +59,12 @@ class Connection {
   configure(value: Model) {
     const endpoint = validateEndpoint(value.endpoint);
     if (!value.model.trim()) throw Error("请填写模型名称。");
-    const saved = { endpoint, model: value.model.trim(), tools: value.tools };
+    const saved = {
+      endpoint,
+      model: value.model.trim(),
+      tools: value.tools,
+      painter: value.painter?.trim(),
+    };
     localStorage.setItem(this.name, JSON.stringify(saved));
     this.value = { ...saved, key: value.key.trim() };
     this.version++;
@@ -100,9 +108,34 @@ export async function chat(
   tools: Tool[],
   signal: AbortSignal,
 ): Promise<Message> {
+  return dispatch<Message>(
+    "chat",
+    {
+      endpoint: model.endpoint,
+      model: model.model,
+      key: model.key,
+      tools,
+      messages,
+    },
+    signal,
+  );
+}
+export function illustrate(model: Model, prompt: string, signal: AbortSignal) {
+  if (!model.painter?.trim()) throw Error("请先填写绘图模型。");
+  return dispatch<string>(
+    "portrait",
+    { endpoint: model.endpoint, model: model.painter, key: model.key, prompt },
+    signal,
+  );
+}
+async function dispatch<T>(
+  action: "chat" | "portrait",
+  data: Record<string, unknown>,
+  signal: AbortSignal,
+) {
   signal.throwIfAborted();
   const requestId = newId();
-  const request = { ...model, tools, messages, requestId };
+  const request = { ...data, requestId };
   const cancel = () => {
     if (native)
       void invoke("assistant_cancel", { id: requestId }).catch(() => {});
@@ -115,8 +148,8 @@ export async function chat(
   };
   signal.addEventListener("abort", cancel, { once: true });
   try {
-    if (native) return await invoke<Message>("assistant_chat", { request });
-    const response = await fetch("/api/v1/assistant/chat", {
+    if (native) return await invoke<T>("assistant_" + action, { request });
+    const response = await fetch("/api/v1/assistant/" + action, {
       method: "POST",
       headers,
       body: JSON.stringify(request),
@@ -128,7 +161,7 @@ export async function chat(
       throw Error(
         data?.error?.message ?? "请求没有完成，请检查服务设置和对话长度。",
       );
-    return data.result as Message;
+    return data.result as T;
   } catch (e) {
     signal.throwIfAborted();
     throw Error(explain(e));

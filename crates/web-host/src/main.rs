@@ -45,6 +45,18 @@ async fn assistant_chat(
         Err(text) => failure(Fault::invalid(text)),
     }
 }
+async fn assistant_portrait(
+    headers: HeaderMap,
+    Json(request): Json<yanzhou_assistant::Portrait>,
+) -> Response {
+    if !accepted(&headers) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    match yanzhou_assistant::portrait(request).await {
+        Ok(image) => Json(json!({"result":image})).into_response(),
+        Err(text) => failure(Fault::invalid(text)),
+    }
+}
 async fn assistant_cancel(headers: HeaderMap, Json(id): Json<String>) -> Response {
     if !accepted(&headers) {
         return StatusCode::FORBIDDEN.into_response();
@@ -163,6 +175,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let app=Router::new()
         .route("/api/v1/assistant/chat",post(assistant_chat).layer(DefaultBodyLimit::max(1024*1024)))
+        .route("/api/v1/assistant/portrait",post(assistant_portrait).layer(DefaultBodyLimit::max(64*1024)))
         .route("/api/v1/assistant/cancel",post(assistant_cancel).layer(DefaultBodyLimit::max(256)))
         .route("/api/v1/files/export",post(download))
         .route("/api/v1/{method}",post(dispatch))

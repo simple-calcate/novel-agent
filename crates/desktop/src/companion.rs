@@ -179,6 +179,18 @@ pub async fn companion_control(
                 window.destroy().map_err(failure)
             }
         }
+        // The pet can only refer to an existing preview. It cannot supply
+        // profile data, invoke a model directly, or change a manuscript.
+        "wear" => {
+            let data = data.unwrap_or_default();
+            let id = |key: &str| {
+                data.get(key)
+                    .and_then(Value::as_str)
+                    .filter(|id| !id.is_empty() && id.len() <= 90)
+                    .ok_or_else(|| Fault::invalid("请重新打开搭档预览。"))
+            };
+            relay(json!({"type":"wear","session":id("session")?,"turn":id("turn")?}))
+        }
         "ask" => {
             let data = data.unwrap_or_default();
             let text = data
@@ -190,7 +202,11 @@ pub async fn companion_control(
             if text.is_empty() || text.len() > 32000 || id.is_empty() || id.len() > 90 {
                 return Err(Fault::invalid("请确认提问内容。"));
             }
-            relay(json!({"type":"ask","session":id,"text":text}))
+            let turn = data.get("turn").and_then(Value::as_str);
+            if turn.is_some_and(|id| id.is_empty() || id.len() > 90) {
+                return Err(Fault::invalid("请重新打开搭档预览。"));
+            }
+            relay(json!({"type":"ask","session":id,"text":text,"turn":turn}))
         }
         _ => Err(Fault::invalid("请回到稿纸进行这项操作。")),
     }

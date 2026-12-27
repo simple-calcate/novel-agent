@@ -625,8 +625,8 @@ export function CardPanel({ studio }: Props) {
               studio.askAbout("整理" + label, assistantPrompts[activeCategory])
             }
           >
-            <MessageSquareText size={14} />
-            和小鹭聊{label}
+            <MessageSquareText size={14} />和
+            {studio.get().assistantName ?? "小鹭"}聊{label}
           </button>
           <button
             className="link"

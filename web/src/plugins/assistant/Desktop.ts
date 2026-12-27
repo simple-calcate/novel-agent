@@ -7,6 +7,7 @@ import {
   observe,
   type ConversationView,
   type DesktopAction,
+  type MessageView,
 } from "./floating";
 import type { Access } from "./tools";
 
@@ -25,18 +26,14 @@ export async function floatPet(studio: Studio, enabled: boolean) {
 }
 
 interface Chat {
+  live: ConversationView["live"];
+  scene: ConversationView["scene"];
+  adopt: (id: string) => void;
   model: string;
   scope: Access;
   waiting: boolean;
-  turns: {
-    id: string;
-    question: string;
-    answer?: string;
-    error?: string;
-    uses: string[];
-    drafts: unknown[];
-  }[];
-  send: (text: string) => Promise<void>;
+  turns: (Omit<MessageView, "drafts"> & { drafts: unknown[] })[];
+  send: (text: string, base?: ConversationView["live"]) => Promise<void>;
   stop: () => void;
   reveal: (turn: string) => void;
 }
@@ -46,7 +43,7 @@ interface Chat {
 export function useDesktop(studio: Studio, chat: Chat) {
   const { project, prefs, focus, reading, modal, busy, floating } =
     useStudio(studio);
-  const { scope, turns, model, waiting } = chat;
+  const { scope, turns, model, waiting, live, scene } = chat;
   const [ready, bump] = useState(0);
   const session = useMemo(() => newId(), [scope]);
   const handler = useRef<(action: DesktopAction) => void>(() => {});
@@ -85,6 +82,11 @@ export function useDesktop(studio: Studio, chat: Chat) {
         chat.stop();
         return;
       }
+      if (event.type === "wear" && event.turn && !busy && !modal && !waiting) {
+        chat.adopt(event.turn);
+        bump((x) => x + 1);
+        return;
+      }
       if (
         event.type === "ask" &&
         event.text &&
@@ -92,10 +94,16 @@ export function useDesktop(studio: Studio, chat: Chat) {
         !busy &&
         !modal &&
         !waiting &&
-        model &&
         scope.context === "none"
       ) {
-        void chat.send(event.text);
+        const base = event.turn
+          ? turns.slice(-5).find((t) => t.id === event.turn)?.offer?.p
+          : undefined;
+        if (event.turn && !base) {
+          bump((x) => x + 1);
+          return;
+        }
+        void chat.send(event.text, base);
       } else bump((x) => x + 1);
     };
   });
@@ -116,6 +124,8 @@ export function useDesktop(studio: Studio, chat: Chat) {
   useEffect(() => {
     if (!attached || hidden) return;
     const view: ConversationView = {
+      live,
+      scene,
       session,
       book: title,
       model,
@@ -134,6 +144,9 @@ export function useDesktop(studio: Studio, chat: Chat) {
       turns: turns.slice(-5).map((t) => ({
         id: t.id,
         question: t.question,
+        offer: t.offer,
+        choose: t.choose,
+        note: t.note,
         answer: t.answer?.slice(0, 12000),
         error: t.error,
         uses: t.uses,
@@ -144,6 +157,8 @@ export function useDesktop(studio: Studio, chat: Chat) {
   }, [
     attached,
     hidden,
+    live,
+    scene,
     title,
     prefs.theme,
     ready,

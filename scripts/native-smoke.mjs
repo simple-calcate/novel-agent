@@ -209,7 +209,87 @@ async function floatingSmoke(fill, requests) {
     await script("return document.querySelector('.ai-draft textarea').value"),
     revision,
   );
+  await fill(
+    ".ask textarea",
+    "把你变成一只戴圆框眼镜的黑猫，叫你阿墨。思考时摇尾巴。",
+  );
+  await click(".ask-send");
+  await bySelector('.try-on [data-figure="cat"]');
+  await click(".try-on .put-on");
+  await bySelector('button[aria-label="收起阿墨"]');
+  // The edit action must refer to this specific preview, even when a
+  // newer version exists. Keep the rabbit in preview without wearing it.
+  await fill(".ask textarea", "变成小兔子，叫你小满");
+  await click(".ask-send");
+  await bySelector('.conversation-turn:last-child [data-figure="rabbit"]');
+  await activate(bird);
+  await bySelector('.bird [data-figure="cat"]');
+  await click(".bird");
+  await bySelector('.float-log .try-on [data-figure="rabbit"]');
+  await click(".float-log .try-on .fitting-actions button");
+  await bySelector(".editing-profile");
+  assert.match(
+    await script(
+      'return document.querySelector(".editing-profile").textContent',
+    ),
+    /阿墨/,
+  );
+  await fill(".float-chat textarea", "只改动作，思考时歪头，回答时挥手。");
+  await click(".float-chat .send");
+  const latest = ".float-log > section:last-of-type .try-on";
+  // Wait for the new cat. Until the IPC response arrives the last
+  // unconfirmed preview is still the rabbit and also has a wear button.
+  await bySelector(latest + ' [data-figure="cat"]');
+  await bySelector(latest + " .put-on");
+  await click(latest + ' button[aria-label="试试思考"]');
+  await bySelector(latest + ' [data-motion="tilt"]');
+  await snap("native-portrait");
+  await click(latest + " .put-on");
+  await bySelector(latest + " .wearing");
+  assert.equal(requests.length, 6);
+  assert.ok(!JSON.stringify(requests.slice(-3)).includes(revision));
+  assert.ok(!requests[5].payload.tools);
+  assert.match(requests[5].payload.messages[0].content, /阿墨/);
+  assert.doesNotMatch(requests[5].payload.messages[0].content, /小满/);
+  await click('button[aria-label="回到砚舟"]');
+  await activate(main);
+  await bySelector(".assistant-window:not([hidden])");
+  await bySelector(".conversation-turn:last-child .wearing");
+  assert.equal(
+    await script("return document.querySelector('.ai-draft textarea').value"),
+    revision,
+  );
+  // The portrait request has a dedicated, main-window-only transport.
+  const last = ".conversation-turn:last-child .try-on";
+  await click(last + ' [aria-label="用 AI 绘图"]');
+  await fill(".picture-brief textarea", "背着纸灯的黑猫");
+  assert.equal(requests.length, 6);
+  await click(".picture-brief button[type=submit]");
+  await bySelector(last + " .doll image");
+  assert.equal(requests.length, 7);
+  assert.equal(requests[6].url, "/v1/images/generations");
+  assert.equal(requests[6].key, "Bearer temporary-test-token");
+  assert.deepEqual(requests[6].payload, {
+    prompt: "背着纸灯的黑猫",
+    model: "paint-native",
+    size: "1024x1024",
+    n: 1,
+  });
+  await click(last + " .put-on");
+  await bySelector(".pet-profile .doll image");
+  await activate(bird);
+  await bySelector(".bird .doll image");
+  await activate(main);
+  console.log(
+    "Native image generation, local thumbnail and desktop sync passed.",
+  );
+  await fill(".ask textarea", "换回小鹭");
+  await click(".ask-send");
+  await bySelector('.pet-profile [data-figure="egret"]');
   await click('button[aria-label="收回桌面小鹭"]');
+  console.log(
+    "Native assistant avatar, gesture, two-way sync and reset passed.",
+  );
   await until(async () => (await handles()).length === 1);
   console.log(
     "Native minimization, floating chat, permissions, return and unpublished edits passed.",
@@ -217,6 +297,8 @@ async function floatingSmoke(fill, requests) {
 }
 
 async function cleanupSmoke() {
+  if (await script("return !!document.querySelector('.lake-write')"))
+    await click(".lake-write");
   if (await script("return !!document.querySelector('.clean-sheet')"))
     await script(
       "window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))",
@@ -276,11 +358,20 @@ async function cleanupSmoke() {
 }
 async function modelSmoke() {
   const requests = [];
+  const png = await script(
+    'const canvas=document.createElement("canvas"); canvas.width=canvas.height=40; const ctx=canvas.getContext("2d");ctx.fillStyle="teal";ctx.fillRect(1,1,38,38);return canvas.toDataURL().split(",")[1]',
+  );
   const model = mockServer(async (req, res) => {
     let raw = "";
     for await (const chunk of req) raw += chunk;
     const payload = JSON.parse(raw);
     requests.push({ payload, url: req.url, key: req.headers.authorization });
+    if (req.url === "/v1/images/generations") {
+      res
+        .writeHead(200, { "Content-Type": "application/json" })
+        .end(JSON.stringify({ data: [{ b64_json: png }] }));
+      return;
+    }
     const proposal = {
       type: "function",
       id: "propose01",
@@ -303,6 +394,23 @@ async function modelSmoke() {
                 ? "已整理一份待确认的大纲。"
                 : "船夫其实已经到了。他摘下了船头的灯，怕岸上等他的人认出这条船。",
           };
+    if (payload.messages[0].content?.includes("搭档造型师")) {
+      message.content = JSON.stringify(
+        payload.messages.at(-1).content.includes("只改动作")
+          ? { thinking: "tilt", speaking: "wave" }
+          : payload.messages.at(-1).content.includes("小兔子")
+            ? { name: "小满", form: "rabbit" }
+            : {
+                name: "阿墨",
+                form: "cat",
+                glasses: true,
+                wear: "stars",
+                voice: "沉稳，喜欢用反问点出细节。",
+                sample: "船上没灯，来的人靠什么认路？",
+                thinking: "tail",
+              },
+      );
+    }
     res
       .writeHead(200, { "Content-Type": "application/json" })
       .end(JSON.stringify({ choices: [{ message }] }));
@@ -329,6 +437,10 @@ async function modelSmoke() {
       ".assistant-settings input[type=password]",
       "temporary-test-token",
     );
+    if (process.env.YANZHOU_TEST_FLOAT === "1") {
+      await click(".paint-settings summary");
+      await fill(".paint-settings input", "paint-native");
+    }
     await click(".connection-actions .primary");
     await bySelector(".ask textarea");
     await fill(".ask textarea", "起草一份大纲");
