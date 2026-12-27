@@ -108,6 +108,8 @@ curl -fsS -H 'Content-Type: application/json' -H 'x-yanzhou: 1' \
 
 [跟进清单](../crates/engine/src/followups.rs)通过 `assistant.followups` 和 `assistant.remember` 读取与提交。数据库[版本 5](../crates/engine/src/migration_5.sql)按作品保存清单，用独立的版本号检测并发冲突，永久删除随作品级联清理。清单不进入稿件编辑队列，也不暴露为模型可调用的工具。
 
+[写作节奏](../web/src/editor/rhythm.ts)从同一个编辑器接收已提交的变更。只在状态切换时通知界面，每秒走动的数字由局部组件刷新。宿主在根节点提供 `data-quiet` 和 `data-keep`，内置前端只改透明度，避免重排稿纸。[段落统计](../web/src/editor/passage.ts)用 CodeMirror 变更映射维护手写区间，停笔时才分析本次正文。离开一章只留区间和计数，离开作品清空。[助手显示指令](../web/src/plugins/assistant/rhythm.ts)只在主对话解析作者直接提交的消息，匹配白名单后调用同一套偏好设置。
+
 [停笔检查](../web/src/plugins/assistant/follow/pause.ts)在本次对话单独授权，接收编辑器的写入通知。空闲后才比较前后可见正文，等待保存、可见性和可用的子任务名额。检查只发一轮无工具的独立请求。[结果验证](../web/src/plugins/assistant/follow/review.ts)将事项编号映射回本机记录，校验引文和冲突依据。新线索只写入待确认的标题和来源信息。作者继续输入时丢弃旧结果。
 
 [搭档设计](../web/src/plugins/assistant/portrait/designer.ts)在对话入口区分写作、试装和本机操作。形象设计复用文字模型，单独发出没有工具、写作历史或读稿权限的请求。模型只提供[造型字段](../web/src/plugins/assistant/portrait/profile.ts)，前端校验枚举值、颜色与文字长度，用预先实现的矢量部件组合动作。绘图使用同一服务的独立接口，仅读取返回的 `b64_json` 并生成本机缩略图，不跟随图片链接。书中人通过当前作品的人物卡和随文定义提取，作品标识由本机指定。收藏与当前搭档按书房存放，书中人的造型另按作品区分。试装、收藏和换上不进入编辑队列。

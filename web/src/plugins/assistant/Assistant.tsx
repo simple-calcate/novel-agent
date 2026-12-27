@@ -26,6 +26,12 @@ import { useLedger } from "./follow/ledger";
 import { useReview } from "./follow/pause";
 import { respondToFollow, type FollowPage } from "./follow/commands";
 import { followIntent, timing } from "./follow/intent";
+import {
+  displayAction,
+  displayReply,
+  type DisplayReply,
+  type RhythmChange,
+} from "./rhythm";
 import { Coordinator } from "./agents/coordinator";
 import { TaskTray, RoutePicker, WorkLog } from "./agents/Work";
 import {
@@ -79,6 +85,7 @@ type Turn = LocalDesignTurn & {
   work?: WorkView;
   follow?: FollowPage;
   feedback?: string;
+  display?: Pick<DisplayReply, "scope" | "change">;
 };
 // Keep a run of costume experiments from evicting an edited writing
 // proposal. Only the latest writing exchanges go to the text model.
@@ -226,7 +233,13 @@ function Conversation({ studio, model }: Props & { model: Model }) {
     const route = destination(value, active, selection, to);
     const explicit =
       !!editing || (!fromDesktop && !!manual && manual !== "writing");
-    let request = tailor.route(value, fromDesktop, editing);
+    const display =
+      selection === "auto" && !explicit && !to
+        ? displayAction(value, studio.get().prefs, turns.at(-1)?.display?.scope)
+        : undefined;
+    let request = display
+      ? undefined
+      : tailor.route(value, fromDesktop, editing);
     if (
       to ||
       selection !== "auto" ||
@@ -251,12 +264,18 @@ function Conversation({ studio, model }: Props & { model: Model }) {
       !to || (intent?.type === "remember" && intent.alsoWork)
         ? intent
         : undefined;
-    return { route, request: follow ? undefined : request, follow };
+    return {
+      route,
+      request: follow ? undefined : request,
+      follow: display ? undefined : follow,
+      display,
+    };
   };
   const {
     route: delivery,
     request: cue,
     follow: tracking,
+    display: adjusting,
   } = resolve(text, false, mode, target);
   const designing =
     cue || (mode === "auto" && !target && manual && manual !== "writing");
@@ -445,6 +464,15 @@ function Conversation({ studio, model }: Props & { model: Model }) {
     else if (active.length)
       handle(active.length === 1 ? active[0].job : "*", "stop");
   };
+  const previousDisplay = turns.findLast((t) => t.display?.change);
+  const forgetAdjustment = (change: RhythmChange) =>
+    show((rows) =>
+      rows.map((row) =>
+        row.display?.change === change
+          ? { ...row, display: { scope: row.display.scope } }
+          : row,
+      ),
+    );
   const send = async (
     desktopText?: string,
     attachment?: Canvas | Reference,
@@ -461,6 +489,7 @@ function Conversation({ studio, model }: Props & { model: Model }) {
     if (!question || busy || question.length > 8000) return false;
     const {
       request: matched,
+      display,
       route,
       follow,
     } = resolve(
@@ -485,7 +514,11 @@ function Conversation({ studio, model }: Props & { model: Model }) {
       pinned.current = true;
       reveal("");
     };
-    const localReply = (note: string, link?: Turn["follow"]) => {
+    const localReply = (
+      note: string,
+      link?: Turn["follow"],
+      display?: Turn["display"],
+    ) => {
       clear();
       show((list) =>
         appendTurn(list, {
@@ -496,6 +529,7 @@ function Conversation({ studio, model }: Props & { model: Model }) {
           drafts: [],
           note,
           follow: link,
+          display,
         }),
       );
       return true;
@@ -525,6 +559,22 @@ function Conversation({ studio, model }: Props & { model: Model }) {
         .catch((e) => done(explain(e)));
     };
     if (!request && !attachment) {
+      if (display) {
+        const previous = previousDisplay?.display?.change;
+        const state = studio.get();
+        const result = displayReply(
+          display,
+          state.prefs,
+          previous,
+          state.growth?.enabled,
+        );
+        if (result.apply) studio.preferences(result.apply);
+        if (result.undone && previous) forgetAdjustment(previous);
+        return localReply(result.note, undefined, {
+          scope: result.scope,
+          change: result.change,
+        });
+      }
       if (follow && !project)
         return localReply(
           "请先打开要跟进的作品，再把这句话告诉我。还没有保存或发送给模型。",
@@ -1017,6 +1067,28 @@ function Conversation({ studio, model }: Props & { model: Model }) {
                   <Proposal studio={studio} key={i} item={item} />
                 ))}
                 {turn.note && <p className="tailor-note">{turn.note}</p>}
+                {turn.display && (
+                  <div className="display-actions">
+                    {turn.id === previousDisplay?.id && turn.display.change && (
+                      <button
+                        className="link"
+                        type="button"
+                        onClick={() => void send("撤销刚才的显示设置")}
+                      >
+                        撤销设置
+                      </button>
+                    )}
+                    <button
+                      className="link"
+                      type="button"
+                      onClick={() =>
+                        studio.show({ type: "settings", tab: "writing" })
+                      }
+                    >
+                      写作偏好
+                    </button>
+                  </div>
+                )}
                 {turn.feedback && (
                   <p className="follow-feedback">{turn.feedback}</p>
                 )}
@@ -1135,6 +1207,7 @@ function Conversation({ studio, model }: Props & { model: Model }) {
                 </div>
               ) : (
                 model.endpoint &&
+                !adjusting &&
                 project &&
                 !panel &&
                 visible && (
@@ -1191,13 +1264,24 @@ function Conversation({ studio, model }: Props & { model: Model }) {
                   }}
                 />
                 <div>
-                  {tracking &&
-                  !(
-                    tracking.type === "remember" &&
-                    tracking.alsoWork &&
-                    model.endpoint &&
-                    project
-                  ) ? (
+                  {adjusting ? (
+                    <button
+                      type="button"
+                      className="link follow-shortcut"
+                      title="切换为只聊聊"
+                      onClick={() => changeMode("talk")}
+                    >
+                      <Settings2 size={13} />
+                      显示偏好 · 本机
+                      <X size={12} />
+                    </button>
+                  ) : tracking &&
+                    !(
+                      tracking.type === "remember" &&
+                      tracking.alsoWork &&
+                      model.endpoint &&
+                      project
+                    ) ? (
                     <button
                       type="button"
                       className="link follow-shortcut"

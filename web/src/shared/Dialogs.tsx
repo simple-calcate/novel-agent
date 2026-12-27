@@ -1,4 +1,5 @@
 import { AssistantSettings } from "../plugins/assistant/Settings";
+import { RhythmPreferences } from "../editor/RhythmPreferences";
 import { GrowthDialog } from "./Growth";
 import { ShortcutEditor } from "./ShortcutEditor";
 import { lazy, Suspense, useEffect, useState } from "react";
@@ -143,6 +144,7 @@ function SettingsDialog({
                 </button>
               </div>
             </div>
+            <RhythmPreferences studio={studio} />
             <div className="setting-row">
               <strong>正文字体</strong>
               <div className="chips">

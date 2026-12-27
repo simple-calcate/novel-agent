@@ -5,6 +5,7 @@ import { chord, matchCommand } from "./host/shortcuts";
 import { Studio, useStudio, type Props } from "./host/studio";
 import { discover } from "./host/discovery";
 import { loadViews, registerViews, type Renderer } from "./host/views";
+import { RhythmLayer } from "./editor/RhythmLayer";
 import { Dialogs } from "./shared/Dialogs";
 import { Logo, Notice } from "./shared/ui";
 import "./style.css";
@@ -28,7 +29,7 @@ function App({
   studio,
   views,
 }: Props & { views: ReadonlyMap<string, Renderer> }) {
-  const { prefs, modal, busy } = useStudio(studio);
+  const { prefs, modal, busy, project, page } = useStudio(studio);
   const {
     default: View,
     Overlay = DefaultOverlay,
@@ -138,6 +139,9 @@ function App({
       >
         <View studio={studio} />
       </div>
+      {project && page === "write" && (
+        <RhythmLayer key={project.doc.id} studio={studio} />
+      )}
       {studio.boot.plan.modules.some((m) => m.id === "assistant") && (
         <Suspense fallback={null}>
           <Companion studio={studio} />

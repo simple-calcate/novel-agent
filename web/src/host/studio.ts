@@ -1,5 +1,11 @@
 import { type ComponentType, useSyncExternalStore } from "react";
 import type { WritingBuffer } from "../editor/buffer";
+import { WritingRhythm } from "../editor/rhythm";
+import {
+  defaultRhythm,
+  rhythmOptions,
+  type RhythmOptions,
+} from "../editor/rhythmOptions";
 import type {
   Ack,
   Anchor,
@@ -58,7 +64,7 @@ export type Page =
   | "publish"
   | "trash"
   | "write";
-export type Preferences = {
+export type Preferences = RhythmOptions & {
   view: string;
   alternateView?: string;
   options?: Record<string, unknown>;
@@ -98,6 +104,7 @@ const defaults: Preferences = {
   paragraphMode: "think",
   shortcuts: {},
   assistantHidden: false,
+  ...defaultRhythm,
 };
 export interface Frontend {
   Options?: ComponentType<Props>;
@@ -189,6 +196,7 @@ export class Studio {
   private otherWriters = new Set<string | undefined>();
   private session = newId();
   private editor?: WritingBuffer;
+  readonly rhythm = new WritingRhythm();
   private readonly positions: Positions;
   get buffer(): WritingBuffer {
     if (!this.editor) throw Error("尚未打开作品。");
@@ -214,6 +222,7 @@ export class Studio {
     } catch {
       /* use defaults */
     }
+    Object.assign(prefs, rhythmOptions(prefs));
     if (!views.some((v) => v.id === prefs.view)) prefs.view = views[0].id;
     this.state = {
       prefs,
@@ -316,6 +325,7 @@ export class Studio {
     try {
       await this.flush();
       const growth = await call("growth.configure", { enabled, clear });
+      if (clear || !enabled) this.rhythm.reset();
       this.update({ growth });
     } finally {
       this.update({ savingGrowth: false });
@@ -966,6 +976,7 @@ export class Studio {
         this.buffer.references.hydrate([], this.buffer.view);
       }
       if (op.type === "remove") {
+        this.rhythm.removeChapter(op.chapter);
         this.positions.forget(id, op.chapter);
         if (this.state.returnTo?.chapter === op.chapter)
           this.update({ returnTo: undefined });

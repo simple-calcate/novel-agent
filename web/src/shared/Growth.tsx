@@ -1,3 +1,4 @@
+import { WritingReview } from "../editor/PassageNumbers";
 import { call, explain } from "../host/bridge";
 import { useEffect, useState } from "react";
 import {
@@ -452,6 +453,7 @@ export function GrowthDialog({ studio }: Props) {
   return (
     <Dialog studio={studio} title="成长记录" className="growth-dialog">
       <div className="dialog-body">
+        {growth?.enabled && <WritingReview studio={studio} />}
         {growth ? (
           <GrowthContent
             studio={studio}

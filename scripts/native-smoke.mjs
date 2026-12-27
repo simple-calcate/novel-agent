@@ -354,6 +354,8 @@ async function floatingSmoke(fill, requests) {
   );
   const manuscript = await text();
   await activate(bird);
+  // Wait for the window manager to finish folding before reopening it.
+  await until(() => script("return innerWidth===76 && innerHeight===76"));
   await click(".bird");
   await until(() => script("return innerWidth===364 && innerHeight>=400"));
   await fill(".float-chat textarea", "记住，让船夫在山口露面");
@@ -679,11 +681,38 @@ async function idleSmoke(requests) {
     phrase,
   );
   await until(async () => (await text()) === phrase + original);
+  await bySelector('html[data-quiet="writing"]');
   await until(() =>
     script(
       'return document.querySelector(".save-indicator")?.innerText.includes("已保存")',
     ),
   );
+  await until(
+    () => script("return !!document.querySelector('.pause-line[data-show]')"),
+    18000,
+  );
+  const pause = () =>
+    script(
+      "return document.querySelector('.pause-line .pause-times')?.textContent",
+    );
+  const paused = await pause();
+  assert.ok(paused?.includes("已歇"), "停笔小结缺少休息计时");
+  assert.ok(
+    await script(
+      "return document.querySelector('.pause-volume')?.textContent.includes(arguments[0])",
+      "正文 " + Array.from(phrase).length + " 字",
+    ),
+  );
+  await until(async () => {
+    const next = await pause();
+    return next && next !== paused;
+  }, 4000);
+  assert.equal(requests.length, initial);
+  assert.ok(
+    await script("return document.activeElement.matches('.cm-content')"),
+  );
+  await snap("native-rest");
+  console.log("Native writing focus, time summary and live rest timer passed.");
   await until(() => requests.length > initial, 46000);
   const elapsed = Date.now() - started;
   assert.ok(elapsed >= 29500, "停笔前发送了请求");

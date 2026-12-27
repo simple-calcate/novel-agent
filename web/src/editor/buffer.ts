@@ -93,6 +93,13 @@ export function patches(before: EditorState, delta: ChangeSet) {
   });
   return changes;
 }
+type Written = (
+  before: Text,
+  after: Text,
+  head: number,
+  via: Input,
+  changes: ChangeSet,
+) => void;
 export type Metrics = {
   words: number;
   selected: number;
@@ -123,10 +130,8 @@ export class WritingBuffer {
   private history = new Map<string, EditorState>();
   private cachedSize = 0;
   private listeners = new Set<() => void>();
-  private written = new Set<
-    (before: Text, after: Text, head: number) => void
-  >();
-  onWritten(listener: (before: Text, after: Text, head: number) => void) {
+  private written = new Set<Written>();
+  onWritten(listener: Written) {
     this.written.add(listener);
     return () => {
       this.written.delete(listener);
@@ -194,7 +199,7 @@ export class WritingBuffer {
     });
     this.updateStats(after, this.metrics.words + diff);
     this.written.forEach((fn) =>
-      fn(before.doc, after.doc, after.selection.main.head),
+      fn(before.doc, after.doc, after.selection.main.head, via, delta),
     );
   }
   private update(update: ViewUpdate) {

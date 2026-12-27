@@ -1,4 +1,11 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { type Studio, useStudio } from "../../host/studio";
 import { newId } from "../../host/queue";
 import { native, explain } from "../../host/bridge";
@@ -66,7 +73,16 @@ export function useDesktop(studio: Studio, chat: Chat) {
   const session = useMemo(() => newId(), [scope]);
   const handler = useRef<(action: DesktopAction) => void>(() => {});
   const attached = native && floating;
-  const hidden = focus || reading;
+  const rhythm = useSyncExternalStore(
+    studio.rhythm.subscribe,
+    studio.rhythm.get,
+  );
+  const hidden =
+    focus ||
+    reading ||
+    (prefs.autoFocus &&
+      !prefs.writingKeep.includes("companion") &&
+      rhythm.phase === "writing");
   const title = project?.doc.details.title ?? "书房";
   useLayoutEffect(() => {
     handler.current = (event) => {
