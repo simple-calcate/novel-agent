@@ -49,6 +49,10 @@ export const native = typeof window !== "undefined" && isTauri();
 // commands out of the Android binary.
 export const android = native && /\bAndroid\b/i.test(navigator.userAgent);
 export const desktop = native && !android;
+export const touchInput =
+  android ||
+  (typeof window !== "undefined" &&
+    window.matchMedia("(pointer: coarse)").matches);
 export const transport = android ? "android" : desktop ? "desktop" : "web";
 export async function request<T>(method: string, params: unknown): Promise<T> {
   if (native) {

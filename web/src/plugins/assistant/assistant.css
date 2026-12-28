@@ -743,3 +743,105 @@
   margin: 0 0 14px;
   font-size: 12px;
 }
+
+/* Keep the log as the scrolling surface when the phone keyboard appears. */
+@media (max-height: 495px) {
+  .assistant-window[data-touch] {
+    height: calc(100dvh - 16px);
+  }
+  .assistant-window[data-touch] .conversation {
+    flex: 1;
+    min-height: 0;
+    max-height: none;
+  }
+  .assistant-window[data-touch] .ask {
+    padding-block: 5px;
+    margin-bottom: 6px;
+    gap: 2px;
+  }
+}
+/* In landscape an IME can leave barely 120 CSS pixels. Put the draft
+   next to the conversation so both stay usable without scrolling a form. */
+@media (min-width: 500px) and (max-height: 320px) {
+  .assistant-window[data-touch]:not([hidden]) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(245px, 43%);
+    grid-template-rows: 34px auto minmax(0, 1fr);
+    width: min(900px, calc(100vw - 16px));
+    bottom: 4px;
+    right: 8px;
+    height: calc(100dvh - 8px);
+    max-height: none;
+    overflow: hidden;
+    border-radius: 13px;
+  }
+  .assistant-window[data-touch] > header {
+    grid-area: 1 / 1;
+    padding: 1px 8px;
+    min-width: 0;
+  }
+  .assistant-window[data-touch] > header .egret {
+    width: 29px;
+    height: 29px;
+  }
+  .assistant-window[data-touch] .assistant-title small,
+  .assistant-window[data-touch] > .follow-status:has(+ .task-tray) {
+    display: none;
+  }
+  .assistant-window[data-touch] > :is(.follow-status, .task-tray) {
+    grid-area: 2 / 1;
+    padding-block: 2px;
+  }
+  .assistant-window[data-touch] > :is(.conversation, .follow-panel) {
+    grid-area: 3 / 1;
+    min-width: 0;
+    padding: 5px 12px;
+  }
+  .assistant-window[data-touch] > .wardrobe {
+    grid-column: 1 / -1;
+  }
+  .assistant-window[data-touch] .follow-title {
+    position: static;
+    padding-block: 1px;
+  }
+  .assistant-window[data-touch] .conversation-turn:last-child {
+    padding-bottom: 0;
+  }
+  .assistant-window[data-touch] > :is(.design-cue, .ai-access) {
+    grid-area: 1 / 2;
+    min-height: 0;
+    border: none;
+  }
+  .assistant-window[data-touch] > .ai-access[open] {
+    grid-row: 1 / -1;
+    max-height: none;
+    z-index: 6;
+    background: var(--surface);
+  }
+  .assistant-window[data-touch] .ai-access summary {
+    padding-block: 6px;
+    position: sticky;
+    top: 0;
+    background: var(--surface);
+  }
+  .assistant-window[data-touch] .ask {
+    grid-area: 1 / 2 / -1;
+    min-height: 0;
+    margin: 5px;
+    padding: 4px 8px;
+  }
+  .assistant-window[data-touch] > :is(.design-cue, .ai-access) + .ask {
+    grid-row-start: 2;
+    margin-top: 0;
+  }
+  .assistant-window[data-touch] .ask textarea {
+    min-height: 0;
+    flex: 1;
+  }
+}
+@media (min-width: 500px) and (max-height: 156px) {
+  /* The checklist button in the header still opens the same review. */
+  .assistant-window[data-touch] > .follow-status {
+    display: none;
+  }
+}

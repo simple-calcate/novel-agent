@@ -650,3 +650,74 @@ test("授权读章时阅读的是本书纯正文，切换界面保留对话，�
   await page.keyboard.press("Control+Shift+f");
   await expect(page.locator(".assistant-window")).not.toBeVisible();
 });
+
+test("收起再点头像，保持原对话、未发文字和正在读的那一段", async ({ page }) => {
+  await configure(page, false);
+  for (let i = 1; i <= 7; i++) {
+    await ask(page, "第" + i + "次问船会驶向哪里？");
+    await expect(page.locator(".ai-answer")).toHaveCount(i);
+  }
+  const log = page.locator(".conversation");
+  const first = log.locator(".author-question").first();
+  await log.hover();
+  await page.mouse.wheel(0, -2400);
+  await expect(first).toBeInViewport();
+  await page.getByLabel("问小鹭").fill("这句还想再斟酌");
+  await btn(page, "收起小鹭").click();
+  await expect(log).not.toBeVisible();
+  await btn(page, "小鹭写作助手").click();
+  await expect(log).toBeVisible();
+  await expect(first).toBeInViewport({ timeout: 1200 });
+  await expect(page.getByLabel("问小鹭")).toHaveValue("这句还想再斟酌");
+  await expect(log.locator(".ai-answer")).toHaveCount(7);
+  expect(requests).toHaveLength(7);
+});
+
+test("收起再开长对话，首轮草稿和完整问答都能找回，模型仍只带最近几轮", async ({
+  page,
+}) => {
+  await configure(page);
+  await ask(page, "续写两句，第一问留着核对");
+  await expect(page.locator(".ai-answer")).toBeVisible();
+  await page.getByLabel("建议内容").fill("改过但没采用的开篇");
+  const questions = ["续写两句，第一问留着核对"];
+  for (let i = 2; i <= 23; i++) {
+    const q = "再想想第" + i + "处的月色？";
+    await ask(page, q);
+    questions.push(q);
+    await expect(page.locator(".author-question").last()).toHaveText(q);
+    await expect(
+      page.locator(".conversation-turn").last().locator(".ai-answer"),
+    ).toBeVisible();
+  }
+  await btn(page, "收起小鹭").click();
+  await page.keyboard.press("Alt+a");
+  const log = page.locator(".conversation");
+  await expect(log).toBeVisible();
+  await expect(log.locator(".ai-answer").last()).toBeInViewport();
+  expect(await log.locator(".author-question").allTextContents()).toEqual(
+    questions,
+  );
+  await expect(log.locator(".ai-answer")).toHaveCount(23);
+  await expect(page.getByLabel("建议内容")).toHaveValue("改过但没采用的开篇");
+  const last = JSON.stringify(requests.at(-1));
+  expect(last).not.toMatch(/第一问留着核对|改过但没采用的开篇/);
+  expect(last).toContain("第22处");
+});
+
+test("从创作跟进或搭档造型收起，再打开能直接看见上一轮问答", async ({
+  page,
+}) => {
+  await configure(page);
+  await ask(page, "你看船会驶向哪儿？");
+  const answer = page.locator(".ai-answer");
+  await expect(answer).toBeVisible();
+  for (const subpage of ["创作跟进", "设计与更换搭档"]) {
+    await btn(page, subpage).click();
+    await expect(answer).toBeHidden();
+    await btn(page, "收起小鹭").click();
+    await btn(page, "小鹭写作助手").click();
+    await expect(answer).toBeInViewport({ timeout: 1400 });
+    await expect(page.getByLabel("问小鹭")).toBeFocused();
+  }
+});

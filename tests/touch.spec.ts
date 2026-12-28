@@ -163,3 +163,115 @@ test("横屏软键盘弹出后仍能看见当前行，再转回竖屏保持正�
   await expect(paper(page)).toHaveText(line + "天亮了。");
   await expect(paper(page)).toBeFocused();
 });
+
+test("触屏收起小鹭再打开，有本章提醒也显示聊天，键盘升降不遮掉末条", async ({
+  page,
+}) => {
+  await open(page);
+  const pet = page.getByRole("button", { name: "小鹭写作助手", exact: true });
+  await pet.tap();
+  const ask = page.locator(".ask textarea");
+  await expect(ask).toBeFocused();
+  const send = page.getByRole("button", { name: "发送问题" });
+  for (const text of [
+    "记住，本章回收铜钱的伏笔",
+    "写的时候只留字数和计时，休息时只看人物和时间",
+    "再加上对白",
+  ]) {
+    await ask.fill(text);
+    await send.tap();
+    await expect(ask).toHaveValue("");
+  }
+  const log = page.locator('.conversation[role="log"]');
+  await expect(log.locator(".author-question")).toHaveCount(3);
+  await page.getByRole("button", { name: "收起小鹭" }).tap();
+  const badge = page.locator(".pet-notice");
+  await expect(badge).toHaveText("本章有 1 项约定");
+  await expect.soft(badge).toBeInViewport({ ratio: 0.99, timeout: 1200 });
+  await pet.tap();
+  await expect(log).toBeVisible({ timeout: 1600 });
+  await expect(ask).not.toBeFocused({ timeout: 1200 });
+  await expect(log.locator(".author-question").first()).toHaveText(
+    "记住，本章回收铜钱的伏笔",
+  );
+  await ask.tap();
+  await expect(ask).toBeFocused();
+  await page.setViewportSize({ width: 390, height: 420 });
+  await expect(log.locator(".tailor-note").last()).toBeInViewport();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator(".follow-status").tap();
+  await expect(
+    page.getByRole("region", { name: "本书创作跟进" }),
+  ).toContainText("铜钱");
+  await expect(ask).not.toBeFocused();
+  await page.getByRole("button", { name: "回到对话" }).tap();
+  await ask.fill("没写完的追问");
+  await page.getByRole("button", { name: "收起小鹭" }).tap();
+  await pet.tap();
+  await expect(ask).toHaveValue("没写完的追问");
+  await expect(ask).toBeFocused();
+});
+
+test("横屏键盘展开时，能读上文、接着输入、发送和收起，转回竖屏仍是原对话", async ({
+  page,
+}) => {
+  await open(page);
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  const input = page.locator(".ask textarea");
+  const send = button("发送问题");
+  const fold = button("收起小鹭");
+  const pet = button("小鹭写作助手");
+  await pet.tap();
+  await input.fill("记住，这章请让守灯人出场");
+  await send.tap();
+  await expect(page.locator(".conversation .tailor-note")).toContainText(
+    "记下",
+  );
+  for (const connected of [false, true]) {
+    if (connected) {
+      await button("连接写作模型").tap();
+      await page.getByLabel("接口地址").fill("http://127.0.0.1:11434/v1");
+      await page.getByLabel("模型名称").fill("仅检查布局");
+      await button("保存并打开对话").tap();
+    }
+    const request = "这样写会不会让守灯人显得太着急？";
+    await input.tap();
+    await input.fill(request);
+    for (const [width, height] of [
+      [818, 126],
+      [625, 157],
+      [812, 238],
+      [396, 362],
+    ]) {
+      await page.setViewportSize({ width, height });
+      await expect(input).toBeFocused();
+      await expect(input).toBeInViewport({ ratio: 0.96, timeout: 1200 });
+      await expect(send).toBeInViewport({ ratio: 0.96 });
+      await expect(fold).toBeInViewport({ ratio: 0.96 });
+      await expect(page.locator(".conversation")).toBeInViewport({
+        ratio: 0.96,
+      });
+      if (!connected)
+        await expect(page.locator(".tailor-note").last()).toBeInViewport();
+      await expect(input).toHaveValue(request);
+      if (connected)
+        await expect(page.locator(".ai-access summary")).toBeInViewport();
+    }
+    await page.setViewportSize({ width: 818, height: 126 });
+    await fold.tap();
+    await page.setViewportSize({ width: 818, height: 378 });
+    await pet.tap();
+    await expect(input).toHaveValue(request);
+    await page.setViewportSize({ width: 818, height: 126 });
+    const adjustment = "写的时候只留字数和计时，休息时只看人物和时间";
+    await input.fill(adjustment);
+    await send.tap();
+    await expect(input).toHaveValue("");
+    await page.setViewportSize({ width: 393, height: 844 });
+    await expect(page.locator(".author-question").last()).toHaveText(
+      adjustment,
+    );
+    await expect(page.locator(".tailor-note").last()).toBeInViewport();
+  }
+});

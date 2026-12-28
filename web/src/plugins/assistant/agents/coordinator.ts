@@ -132,8 +132,15 @@ export class Coordinator {
     private model: Model,
     private publish: (id: string, result: Handback) => void,
   ) {}
-  retain(visible: ReadonlySet<string>) {
-    this.groups = this.groups.filter((g) => open(g) || visible.has(g.id));
+  retain(recent: ReadonlySet<string>) {
+    this.groups = this.groups.filter((g) => {
+      if (open(g) || recent.has(g.id)) return true;
+      // Drop private task state without removing its public handback or
+      // leaving retry/guide controls that no longer refer to a live job.
+      g.revoked = true;
+      this.publish(g.id, this.snapshot(g));
+      return false;
+    });
   }
   // Keep a place for conversation even if the writer has filled the
   // background queue. Queuing more talk is still bounded.
@@ -295,10 +302,6 @@ export class Coordinator {
       drafts: [],
     };
     this.groups.push(g);
-    if (this.groups.length > 20) {
-      const i = this.groups.findIndex((row) => row !== g && !open(row));
-      if (i !== -1) this.groups.splice(i, 1);
-    }
     if (route === "plan" || route === "talk") this.enqueue(this.make(g, route));
     else this.assign(g, route);
     this.notify(g);

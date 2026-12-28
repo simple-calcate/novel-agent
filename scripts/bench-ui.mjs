@@ -9,6 +9,79 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 
+// Optional local fixture. Exercise the real chat UI, keeping model latency
+// and any external account out of the input and restore measurements.
+async function measureChat(page) {
+  let requests = 0;
+  await page.route("**/api/v1/assistant/chat", (route) => {
+    requests++;
+    return route.fulfill({
+      json: {
+        result: {
+          role: "assistant",
+          content: "只有她会注意到灯芯的颜色。".repeat(8),
+        },
+      },
+    });
+  });
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  await page.keyboard.press("Alt+a");
+  await button("连接写作模型").click();
+  await page.getByLabel("接口地址").fill(new URL("/v1", page.url()).href);
+  await page.getByLabel("模型名称").fill("local-test");
+  await button("保存并打开对话").click();
+  const input = page.getByLabel("问小鹭", { exact: true });
+  const log = page.locator(".conversation");
+  const questions = [];
+  const samples = [];
+  for (let i = 1; i <= 155; ++i) {
+    const question = "你觉得这里的第" + i + "处细节有用吗？";
+    questions.push(question);
+    await input.fill(question);
+    await input.press("Enter");
+    await log.locator(".conversation-turn:last-child .ai-answer").waitFor();
+    if (![5, 50, 155].includes(i)) continue;
+    const sample = await input.evaluate(async (el) => {
+      const times = [];
+      const set = Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        "value",
+      ).set;
+      for (let j = 0; j < 40; j++) {
+        await new Promise(requestAnimationFrame);
+        const start = performance.now();
+        set.call(el, "我觉得天色应该再暗一些。".repeat(1 + (j % 5)));
+        el.dispatchEvent(
+          new InputEvent("input", { bubbles: true, inputType: "insertText" }),
+        );
+        await Promise.resolve();
+        el.getBoundingClientRect(); // Include style and layout, excluding paint.
+        times.push(performance.now() - start);
+      }
+      times.sort((a, b) => a - b);
+      return { medianMs: +times[19].toFixed(2), p95Ms: +times[37].toFixed(2) };
+    });
+    samples.push({ turns: i, ...sample });
+  }
+  const draft = await input.inputValue();
+  assert.ok(draft);
+  await button("收起小鹭").click();
+  await log.waitFor({ state: "hidden" });
+  const start = performance.now();
+  await button("小鹭写作助手").click();
+  await log.waitFor();
+  const reopenMs = Math.round(performance.now() - start);
+  assert.equal(await input.inputValue(), draft);
+  assert.equal(requests, questions.length);
+  assert.deepEqual(
+    await log.locator(".author-question").allTextContents(),
+    questions,
+  );
+  assert.equal(await log.locator(".ai-answer").count(), questions.length);
+  await button("收起小鹭").click();
+  return { samples, reopenMs, verifiedReplies: questions.length };
+}
+
 const count = Number(process.argv[2] ?? 5000);
 assert.ok(
   Number.isInteger(count) && count >= 100 && count <= 10000,
@@ -133,6 +206,9 @@ try {
   await page.waitForFunction(() =>
     document.activeElement.matches(".cm-content"),
   );
+  const chat = process.argv.includes("--history")
+    ? await measureChat(page)
+    : undefined;
   await page.getByRole("button", { name: "返回书房" }).click();
   await page.locator(".lake-compass").waitFor();
   const v = await call("book.open", { id });
@@ -155,6 +231,7 @@ try {
       insertCommandMedianMs: +durations[14].toFixed(2),
       insertCommandP95Ms: +durations[28].toFixed(2),
       verifiedSavedCharacters: 30,
+      chat,
     }),
   );
 } finally {

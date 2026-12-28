@@ -78,6 +78,8 @@ Windows 预览版未做发行签名，安装向导会在缺少 WebView2 时引�
 
 按 **Alt + A**，说「分别梳理人物和时间线」。小鹭会把工作分给子对话。可以一边写一边补充「人物这边，信先别拆」，也能问「现在做到哪了」。从开始到采纳，稿纸始终留给你。
 
+收起小鹭，再点头像或按 Alt + A，[接着上次的位置读](docs/assistant.md#收起后接着聊)。[看 25 秒收起和重开实录](docs/images/assistant-history.mp4)。主窗口和桌面小窗都能翻看本次完整问答。聊天只留在当前会话里。
+
 在作品里说「记住，下一章让阿禾在渡口出场」。这件事跟着书走，重开仍在，到了下一章就能看到提醒。只记事可以离线使用。连接模型后，点对话顶栏的 **创作跟进 → 停笔检查**，核对本次会分享的内容，选择检查一次或开启本次对话的自动检查。小鹭会在停笔后核对情节、约定和设定。点建议中的原句能回到原文，是否落实由你确认。
 
 [看 46 秒实操，黑猫阿墨和书中人林芷来陪写](docs/images/companion-demo.mp4)
@@ -146,6 +148,7 @@ npm run desktop
 | `YANZHOU_TEST_FLOAT=1 YANZHOU_TEST_CLIPBOARD=1 npm run test:native` | 在独立 Linux 测试桌面上额外验证两个窗口、最小化、退出和系统剪贴板，会改动该桌面的剪贴板 |
 | `YANZHOU_TEST_IDLE=1 npm run test:native` | 另用原生时钟实测 30 秒停笔，检查建议、焦点和原稿，可同时开启上面的两个选项 |
 | `npm run bench:ui -- 5000` | 用 Chromium 与临时书房测试 5,000 章的启动、目录和连续输入，读回保存结果 |
+| `npm run bench:ui -- 5000 --history` | 追加 155 轮模拟问答，测输入耗时和重开速度，逐条核对问题并检查回答数量和未发草稿 |
 
 Windows 上打包需安装 [Tauri 的 Windows 构建依赖](https://v2.tauri.app/start/prerequisites/)、MSVC x64 Rust 目标和 PowerShell。也可在 Linux 上交叉打包，需 `x86_64-pc-windows-gnu` Rust 目标、MinGW-w64、7-Zip 和带插件的 NSIS。首次安装程序构建会获取打包依赖，详见 [Tauri 的 Windows 安装程序说明](https://v2.tauri.app/distribute/windows-installer/)。
 

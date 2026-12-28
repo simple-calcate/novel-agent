@@ -68,6 +68,12 @@ const bySelector = (selector) =>
   until(() =>
     script("return !!document.querySelector(arguments[0])", selector),
   );
+const fill = (selector, value) =>
+  script(
+    'const el=document.querySelector(arguments[0]);const set=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el),"value").set;set.call(el,arguments[1]);el.dispatchEvent(new Event("input",{bubbles:true}));return true',
+    selector,
+    value,
+  );
 async function click(selector) {
   await bySelector(selector);
   const ref = await api(session + "/element", {
@@ -169,7 +175,7 @@ async function detach(main) {
   await until(async () => (await handles()).length === 2);
   return (await handles()).find((id) => id !== main);
 }
-async function floatingSmoke(fill, requests) {
+async function floatingSmoke(requests) {
   const main = await api(session + "/window");
   const revision = "先写岸上的灯。这里再想想船夫为什么没来。";
   await fill(".ai-draft textarea", revision);
@@ -314,12 +320,55 @@ async function floatingSmoke(fill, requests) {
   assert.equal(requests.length, 8);
   assert.equal(requests[7].payload.stream, true);
   assert.match(requests[7].payload.messages[0].content, /负责「大纲」/);
+  // Sending a follow-up in the detached window must not move the
+  // bookmark in the writer or consume its unsent question.
+  const pendingQuestion = "我在原稿里还有一句话想问";
+  await fill(".ask textarea", pendingQuestion);
+  await script('document.querySelector(".conversation").scrollTop=0');
+  await bySelector('.ask [aria-label="回到最新消息"]');
+  await click('button[aria-label="收起小鹭"]');
   await activate(bird);
   await click(".bird");
   const work = ".float-log > section:last-of-type";
   await bySelector(work + " .work-preview");
   await until(() => script("return innerWidth===364 && innerHeight>=400"));
   await snap("native-live");
+  // The detached window used to discard everything before the fifth
+  // latest turn. Fold while reading the first entry during a live job.
+  const questions = () =>
+    script(
+      'return Array.from(document.querySelectorAll(".float-log .question"), el => el.textContent)',
+    );
+  const history = await questions();
+  assert.ok(history.length > 5);
+  assert.equal(history[0], "起草一份大纲");
+  await script('document.querySelector(".float-log").scrollTop=0');
+  await bySelector('[aria-label="回到最新消息"]');
+  await click('button[aria-label="收起对话"]');
+  await bySelector(".bird");
+  await until(() => script("return innerWidth===76 && innerHeight===76"));
+  await click(".bird");
+  await until(() => script("return innerWidth===364 && innerHeight>=400"));
+  await bySelector(work + " .work-preview");
+  assert.deepEqual(await questions(), history);
+  assert.equal(
+    await script('return document.querySelector(".float-log").scrollTop'),
+    0,
+  );
+  assert.ok(
+    !(await script("return document.body.innerText")).includes(revision),
+  );
+  await click('[aria-label="回到最新消息"]');
+  await until(() =>
+    script(
+      'const l=document.querySelector(".float-log");return l.scrollHeight-l.clientHeight-l.scrollTop<6',
+    ),
+  );
+  console.log(
+    "Native desktop fold restored all",
+    history.length,
+    "turns and the reading position.",
+  );
   await click(work + ' [aria-label="引导大纲"]');
   await fill(".float-chat textarea", "补充，改成没有人上船");
   await snap("native-steer");
@@ -339,6 +388,23 @@ async function floatingSmoke(fill, requests) {
   await click('button[aria-label="回到砚舟"]');
   await activate(main);
   await bySelector(".conversation-turn:last-child .ai-answer");
+  await bySelector(".assistant-window:not([hidden])");
+  assert.equal(
+    await script('return document.querySelector(".ask textarea").value'),
+    pendingQuestion,
+  );
+  assert.equal(
+    await script('return document.querySelector(".conversation").scrollTop'),
+    0,
+    "Conversation in the writer moved while the companion was in use",
+  );
+  await click('.ask [aria-label="跳到新回复"]');
+  await until(() =>
+    script(
+      'const el=document.querySelector(".conversation");return el.scrollHeight-el.clientHeight-el.scrollTop<6',
+    ),
+  );
+  await fill(".ask textarea", "");
   assert.match(
     await script(
       'return document.querySelector(".conversation-turn:last-child .ai-answer").innerText',
@@ -386,6 +452,44 @@ async function floatingSmoke(fill, requests) {
   console.log(
     "Native creative follow-ups, explicit review, note exclusion and unchanged manuscript passed.",
   );
+  // Adjusting the sharing scope invalidates pending actions. It does
+  // not start another chat or authorize sending a pending draft.
+  const pendingDesktop = "这句话先不要发";
+  await activate(bird);
+  await until(() => script("return innerWidth===76 && innerHeight===76"));
+  await click(".bird");
+  await bySelector(".float-chat textarea");
+  await fill(".float-chat textarea", pendingDesktop);
+  await script('document.querySelector(".float-log").scrollTop=0');
+  await bySelector('[aria-label="回到最新消息"]');
+  await click('button[aria-label="回到砚舟"]');
+  await activate(main);
+  await click(".ai-access summary");
+  await click('.ai-access input[type="checkbox"]');
+  await activate(bird);
+  await until(() => script("return innerWidth===76 && innerHeight===76"));
+  await click(".bird");
+  await until(() =>
+    script(
+      'return document.querySelector(".float-options .scope")?.textContent.includes("可查素材")',
+    ),
+  );
+  assert.equal(
+    await script('return document.querySelector(".float-chat textarea").value'),
+    pendingDesktop,
+  );
+  assert.equal(
+    await script('return document.querySelector(".float-log").scrollTop'),
+    0,
+  );
+  assert.equal(requests.length, 10);
+  await click('button[aria-label="回到砚舟"]');
+  await activate(main);
+  await click('.ai-access input[type="checkbox"]');
+  await click(".ai-access summary");
+  console.log(
+    "Native permission change preserved the pending draft and independent bookmarks.",
+  );
   await click('button[aria-label="收回桌面小鹭"]');
   console.log(
     "Native assistant avatar, gesture, two-way sync and reset passed.",
@@ -408,6 +512,38 @@ async function cleanupSmoke() {
   const bird = await detach(main);
   await activate(bird);
   await click(".bird");
+  await bySelector(".float-chat textarea");
+  await fill(
+    ".float-chat textarea",
+    "写的时候只留字数和计时，休息时只看人物和时间",
+  );
+  await click(".float-chat .send");
+  await bySelector(".float-log .answer");
+  await until(() =>
+    script('return !document.querySelector(".float-chat textarea").value'),
+  );
+  await fill(".float-chat textarea", "旧会话的问题还没发送");
+  await click('button[aria-label="回到砚舟"]');
+  await activate(main);
+  await click('button[aria-label="新对话"]');
+  await click('button[aria-label="收起小鹭"]');
+  await activate(bird);
+  await until(() => script("return innerWidth===76 && innerHeight===76"));
+  await click(".bird");
+  await bySelector(".float-log .hello");
+  assert.equal(
+    await script('return document.querySelector(".float-chat textarea").value'),
+    "",
+  );
+  assert.equal(
+    await script(
+      'return document.querySelectorAll(".float-log .question").length',
+    ),
+    0,
+  );
+  console.log(
+    "Native new conversation cleared the other window's messages and draft.",
+  );
   try {
     await click('button[aria-label="结束桌面悬浮"]');
   } catch (error) {
@@ -557,12 +693,6 @@ async function modelSmoke() {
   });
   model.listen(0, "127.0.0.1");
   await once(model, "listening");
-  const fill = (selector, value) =>
-    script(
-      'const el=document.querySelector(arguments[0]);const set=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el),"value").set;set.call(el,arguments[1]);el.dispatchEvent(new Event("input",{bubbles:true}));return true',
-      selector,
-      value,
-    );
   try {
     await click('button[aria-label="收起面板"]');
     await click(".perch");
@@ -601,8 +731,7 @@ async function modelSmoke() {
       ),
     );
     await snap("native-assistant");
-    if (process.env.YANZHOU_TEST_FLOAT === "1")
-      await floatingSmoke(fill, requests);
+    if (process.env.YANZHOU_TEST_FLOAT === "1") await floatingSmoke(requests);
     await click(".ai-draft .primary");
     await bySelector(".draft-result");
     const original = await text();

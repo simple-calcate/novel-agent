@@ -488,7 +488,11 @@ test("连续试装仍保留待采纳的改稿，口头收藏后能直接换上�
     await ask(page, "换成" + who);
     await expect(trial(page).locator("h3")).toHaveText(who);
   }
-  await expect(page.locator(".try-on")).toHaveCount(20);
+  await btn(page, "收起小鹭").click();
+  await btn(page, "小鹭写作助手").click();
+  await expect(page.locator(".try-on")).toHaveCount(21);
+  await expect(page.locator(".try-on h3").first()).toHaveText("阿照");
+  await expect(trial(page)).toBeInViewport();
   const doll = page.locator(".try-on .doll-body");
   await expect(doll.first()).toHaveCSS("animation-play-state", "paused");
   await expect(doll.last()).toHaveCSS("animation-play-state", "running");

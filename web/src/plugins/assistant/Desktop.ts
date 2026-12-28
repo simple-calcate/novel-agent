@@ -14,8 +14,8 @@ import {
   observe,
   type ConversationView,
   type DesktopAction,
-  type MessageView,
 } from "./floating";
+import { changes, type SourceTurn } from "./transcript";
 import type { Access } from "./tools";
 import type { Mode } from "./agents/plan";
 import type { Target } from "./agents/routing";
@@ -36,13 +36,14 @@ export async function floatPet(studio: Studio, enabled: boolean) {
 }
 
 interface Chat {
+  conversation: string;
   live: ConversationView["live"];
   scene: ConversationView["scene"];
   adopt: (id: string) => void;
   model: string;
   scope: Access;
   waiting: boolean;
-  turns: (Omit<MessageView, "drafts"> & { drafts: unknown[] })[];
+  turns: SourceTurn[];
   active: ConversationView["active"];
   reviewLabel: string;
   reviewAlert: boolean;
@@ -58,6 +59,10 @@ interface Chat {
   reveal: (turn: string) => void;
 }
 
+// One clock across book changes and conversation remounts. A late IPC
+// delivery from a previous session must never replace a newer snapshot.
+let sequence = Math.floor(performance.timeOrigin * 1000);
+
 // The second window gets only an explicit view of the conversation.
 // All model and document operations still run in the main writer.
 export function useDesktop(studio: Studio, chat: Chat) {
@@ -65,12 +70,19 @@ export function useDesktop(studio: Studio, chat: Chat) {
     useStudio(studio);
   const { scope, turns, model, waiting, live, scene, active, designId } = chat;
   const [received, ack] = useState<ConversationView["received"]>();
-  const recent = useMemo(
-    () => turns.filter((t, i) => i >= turns.length - 5 || t.work?.active),
-    [turns],
-  );
+  const sent = useRef<
+    | {
+        session: string;
+        ready: number;
+        sequence: number;
+        turns: SourceTurn[];
+      }
+    | undefined
+  >(undefined);
   const [ready, bump] = useState(0);
-  const session = useMemo(() => newId(), [scope]);
+  // Rotate the action token when access changes. The local reading
+  // position and draft belong to the conversation, not its permissions.
+  const session = useMemo(() => newId(), [scope, chat.conversation]);
   const handler = useRef<(action: DesktopAction) => void>(() => {});
   const attached = desktop && floating;
   const rhythm = useSyncExternalStore(
@@ -98,27 +110,25 @@ export function useDesktop(studio: Studio, chat: Chat) {
         if (event.token) ack({ token: event.token, ok: false });
         return;
       }
+      if (event.session !== session) {
+        bump((x) => x + 1);
+        return;
+      }
       if (event.type === "return") {
         if (!busy && !modal) {
           chat.reveal(
-            event.session === session && event.turn === "follow"
-              ? "follow"
-              : event.session === session &&
-                  event.turn &&
-                  turns.some((t) => t.id === event.turn)
-                ? event.turn
-                : "",
+            event.turn &&
+              (event.turn === "follow" ||
+                turns.some((t) => t.id === event.turn))
+              ? event.turn
+              : "",
           );
           studio.assistant(true);
         }
         return;
       }
-      if (event.session !== session) {
-        bump((x) => x + 1);
-        return;
-      }
       const job = event.job
-        ? recent
+        ? turns
             .flatMap((t) => (t.work?.revoked ? [] : (t.work?.jobs ?? [])))
             .find((j) => j.id === event.job)
         : undefined;
@@ -151,7 +161,7 @@ export function useDesktop(studio: Studio, chat: Chat) {
         scope.context === "none"
       ) {
         const base = event.turn
-          ? turns.slice(-5).find((t) => t.id === event.turn)?.offer?.p
+          ? turns.find((t) => t.id === event.turn)?.offer?.p
           : undefined;
         const token = event.token ?? "";
         const team = teamTarget(active);
@@ -187,8 +197,16 @@ export function useDesktop(studio: Studio, chat: Chat) {
     );
   }, [studio, attached, hidden]);
   useEffect(() => {
-    if (!attached || hidden) return;
+    if (!attached || hidden) {
+      sent.current = undefined;
+      return;
+    }
+    const prior =
+      sent.current?.session === session && sent.current.ready === ready
+        ? sent.current
+        : undefined;
     const view: ConversationView = {
+      conversation: chat.conversation,
       live,
       scene,
       session,
@@ -212,32 +230,10 @@ export function useDesktop(studio: Studio, chat: Chat) {
         ]
           .filter(Boolean)
           .join(" · ") || "只发对话",
-      turns: recent.map((t) => ({
-        id: t.id,
-        question: t.question,
-        offer: t.offer,
-        choose: t.choose,
-        note: t.note,
-        follow: t.follow,
-        feedback: t.feedback,
-        answer: t.answer?.slice(0, 12000),
-        error: t.error,
-        uses: t.uses,
-        work: t.work && {
-          ...t.work,
-          jobs: t.work.jobs.map((j) => ({
-            ...j,
-            answer:
-              j.role && t.work?.kind === "team"
-                ? j.answer?.slice(0, 4500)
-                : undefined,
-            partial: j.partial?.slice(-1800),
-            guides: j.guides.map((s) => s.slice(0, 400)),
-          })),
-        },
-        drafts: t.drafts.length,
-      })),
+      sequence: ++sequence,
+      ...changes(turns, prior),
     };
+    sent.current = { session, ready, sequence, turns };
     void control("sync", view).catch((e) => studio.toast(explain(e), true));
   }, [
     attached,
@@ -249,10 +245,11 @@ export function useDesktop(studio: Studio, chat: Chat) {
     ready,
     model,
     session,
+    chat.conversation,
     waiting,
     busy,
     modal,
-    recent,
+    turns,
     active,
     designId,
     received,

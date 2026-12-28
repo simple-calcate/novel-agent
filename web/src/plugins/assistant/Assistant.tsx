@@ -1,14 +1,20 @@
-import { useEffect, useLayoutEffect, useRef, useState, useMemo } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useMemo,
+  useCallback,
+} from "react";
 import {
   ArrowUp,
+  ArrowDown,
   ListChecks,
   FileSearch,
   ChevronDown,
   Sparkles,
   X,
   BookOpen,
-  Check,
-  LoaderCircle,
   Minus,
   Pin,
   PinOff,
@@ -17,7 +23,7 @@ import {
   Square,
 } from "lucide-react";
 import { type Props, useStudio } from "../../host/studio";
-import { desktop, explain } from "../../host/bridge";
+import { desktop, explain, touchInput } from "../../host/bridge";
 import { newId } from "../../host/queue";
 import { IconButton } from "../../shared/ui";
 import { connection, useModel, type Model } from "./connection";
@@ -26,74 +32,34 @@ import { useLedger } from "./follow/ledger";
 import { useReview } from "./follow/pause";
 import { respondToFollow, type FollowPage } from "./follow/commands";
 import { followIntent, timing } from "./follow/intent";
-import {
-  displayAction,
-  displayReply,
-  type DisplayReply,
-  type RhythmChange,
-} from "./rhythm";
+import { displayAction, displayReply, type RhythmChange } from "./rhythm";
 import { Coordinator } from "./agents/coordinator";
-import { TaskTray, RoutePicker, WorkLog } from "./agents/Work";
-import {
-  activityOf,
-  destination,
-  type Target,
-  type WorkView,
-} from "./agents/routing";
+import { TaskTray, RoutePicker } from "./agents/Work";
+import { activityOf, destination, type Target } from "./agents/routing";
 import type { Mode } from "./agents/plan";
 import {
   cursor,
   privateAccess,
   selectionText,
-  type Suggestion,
   type Access as Scope,
-  type Place,
 } from "./tools";
 import { Perch } from "./Companion";
 import { Avatar, useScene } from "./portrait/Avatar";
-import {
-  Illustration,
-  paint,
-  type Canvas,
-  type Reference,
-} from "./portrait/Illustration";
-import { Fitting } from "./portrait/Fitting";
-import { Shelf, Cast } from "./portrait/Shelf";
-import { same, original, type Profile } from "./portrait/profile";
+import { paint, type Canvas, type Reference } from "./portrait/Illustration";
+import { Shelf } from "./portrait/Shelf";
+import { same, type Profile } from "./portrait/profile";
 import { useTailor } from "./portrait/useTailor";
-import {
-  personOffer,
-  exampleFor,
-  design,
-  type LocalDesignTurn,
-  type Offer,
-} from "./portrait/designer";
+import { exampleFor, design, type Offer } from "./portrait/designer";
 import { floatPet, useDesktop } from "./Desktop";
-import { Answer, Proposal } from "./Draft";
+import { useLogPosition } from "./useLogPosition";
+import { TurnView, useTurnActions, type Turn } from "./TurnView";
 import { Access } from "./Access";
 import "./assistant.css";
 
-type Turn = LocalDesignTurn & {
-  designing: boolean;
-  id: string;
-  question: string;
-  answer?: string;
-  error?: string;
-  uses: string[];
-  drafts: Suggestion[];
-  place?: Place;
-  work?: WorkView;
-  follow?: FollowPage;
-  feedback?: string;
-  display?: Pick<DisplayReply, "scope" | "change">;
-};
-// Keep a run of costume experiments from evicting an edited writing
-// proposal. Only the latest writing exchanges go to the text model.
+// The transcript lives for the whole session. The coordinator separately
+// limits which exchanges may be retried or sent back to the model.
 function appendTurn(list: Turn[], row: Turn) {
-  const sameKind = list.filter((t) => t.designing === row.designing);
-  const evict =
-    sameKind.length >= 20 ? sameKind.find((t) => !t.work?.active) : undefined;
-  return [...(evict ? list.filter((t) => t !== evict) : list), row];
+  return [...list, row];
 }
 const prompts = [
   [
@@ -120,7 +86,7 @@ function Conversation({ studio, model }: Props & { model: Model }) {
     useStudio(studio);
   const [text, write] = useState("");
   const [turns, show] = useState<Turn[]>([]);
-  const [targetTurn, reveal] = useState("");
+  const [conversation, newConversation] = useState(newId);
   const [intent, aim] = useState("讨论写作");
   const [designId, designingId] = useState("");
   const [scope, allow] = useState<Scope>(privateAccess);
@@ -144,7 +110,15 @@ function Conversation({ studio, model }: Props & { model: Model }) {
       }),
   );
   useLayoutEffect(
-    () => coordinator.retain(new Set(turns.map((t) => t.id))),
+    () =>
+      coordinator.retain(
+        new Set(
+          turns
+            .filter((t) => !t.designing)
+            .slice(-20)
+            .map((t) => t.id),
+        ),
+      ),
     [coordinator, turns],
   );
   const active = useMemo(
@@ -194,14 +168,19 @@ function Conversation({ studio, model }: Props & { model: Model }) {
   const waiting = !!designId || active.length > 0;
   const thinking =
     !!designId || check.running || active.some((a) => a.phase === "running");
-  const pinned = useRef(true);
   const input = useRef<HTMLTextAreaElement>(null);
-  const body = useRef<HTMLDivElement>(null);
   const pending = useRef<AbortController | undefined>(undefined);
   const visible = !!assistantOpen && !modal;
   const latest = turns.at(-1);
   const tailor = useTailor(studio, model, latest);
   const { live, manual, shelf } = tailor;
+  const readingChat = visible && !shelf && !panel;
+  const {
+    log,
+    reveal,
+    latest: toLatest,
+    away,
+  } = useLogPosition(readingChat, turns);
   const openPanel = (next?: FollowPage) => {
     tailor.open(false);
     if (next) {
@@ -291,19 +270,22 @@ function Conversation({ studio, model }: Props & { model: Model }) {
     tailor.setMode(undefined);
     input.current?.focus({ preventScroll: true });
   };
-  const authorize = (next: Scope) => {
-    if (
-      Object.keys(next).every(
-        (k) => next[k as keyof Scope] === scope[k as keyof Scope],
+  const authorize = useCallback(
+    (next: Scope) => {
+      if (
+        Object.keys(next).every(
+          (k) => next[k as keyof Scope] === scope[k as keyof Scope],
+        )
       )
-    )
-      return;
-    review.reset();
-    coordinator.reset(true);
-    setMode("auto");
-    deliver(undefined);
-    allow(next);
-  };
+        return;
+      review.reset();
+      coordinator.reset(true);
+      setMode("auto");
+      deliver(undefined);
+      allow(next);
+    },
+    [scope, review, coordinator],
+  );
   const local = designing && cue?.type !== "design" && !!cue;
   const edit = (p: Profile, suggestion?: string) => {
     tailor.open(false);
@@ -316,10 +298,9 @@ function Conversation({ studio, model }: Props & { model: Model }) {
   const preview = (offer: Offer, question: string, excerpt?: string) => {
     tailor.open(false);
     tailor.setMode(undefined);
-    reveal("");
+    toLatest();
     deliver(undefined);
     setMode("auto");
-    pinned.current = true;
     const row: Turn = {
       id: newId(),
       offer,
@@ -362,71 +343,35 @@ function Conversation({ studio, model }: Props & { model: Model }) {
     );
     studio.update({ assistantRequest: undefined });
   }, [visible, assistantRequest, model.endpoint, studio]);
-  // A delayed focus can steal the first keystroke after the writer
-  // immediately clicks back into the manuscript.
+  // Resume a conversation after folding. Without a conversation or a
+  // draft, let a writer who was reviewing a checklist stay on that page.
   useLayoutEffect(() => {
-    if (visible && !shelf) {
-      pinned.current = true;
-      input.current?.focus({ preventScroll: true });
-      if (notice) {
-        reveal(notice);
-        inform("");
-      }
+    if (!assistantOpen && (turns.length || text)) {
+      panelTo(undefined);
+      tailor.open(false);
     }
-  }, [visible, assistantRequest, shelf]);
-  useEffect(() => {
-    if (!visible || shelf) {
-      reveal("");
+  }, [assistantOpen, turns.length, text]);
+  useLayoutEffect(() => {
+    if (!visible || shelf) return;
+    // Decide on entry only, never when a draft becomes empty. Leave room
+    // to read on a phone, but resume composing a pending question.
+    if (
+      touchInput &&
+      !assistantRequest &&
+      (panel || (turns.length && !text && !manual && !target))
+    )
       return;
-    }
-    const log = body.current;
-    if (!log) return;
-    const target =
-      targetTurn &&
-      Array.from(log.querySelectorAll<HTMLElement>(".conversation-turn")).find(
-        (el) => el.dataset.turn === targetTurn,
-      );
-    if (target) {
-      (
-        target.querySelector(
-          ".agent-proposal,.ai-draft,.draft-result,.try-on",
-        ) ?? target
-      ).scrollIntoView({ block: "nearest" });
-      pinned.current = false;
-      reveal("");
-    } else if (pinned.current && !log.contains(document.activeElement))
-      log.scrollTop = log.scrollHeight;
-  }, [turns, visible, targetTurn, shelf]);
+    input.current?.focus({ preventScroll: true });
+  }, [visible, assistantRequest, shelf, panel]);
   useLayoutEffect(() => {
-    const log = body.current;
-    if (!visible || shelf || !log || !latest?.offer) return;
-    let pinned = true;
-    // Shrinking the window can trigger scroll anchoring before a resize
-    // observer runs. Only an intentional scroll should unpin the preview.
-    const unpin = () => {
-      pinned = false;
-    };
-    const track = () => {
-      if (log.scrollTop + log.clientHeight >= log.scrollHeight - 5)
-        pinned = true;
-    };
-    const resize = new ResizeObserver(() => {
-      if (pinned) log.scrollTop = log.scrollHeight;
-    });
-    log.addEventListener("scroll", track);
-    log.addEventListener("wheel", unpin, { passive: true });
-    log.addEventListener("touchmove", unpin, { passive: true });
-    resize.observe(log);
-    if (log.lastElementChild) resize.observe(log.lastElementChild);
-    return () => {
-      resize.disconnect();
-      log.removeEventListener("scroll", track);
-      log.removeEventListener("wheel", unpin);
-      log.removeEventListener("touchmove", unpin);
-    };
-  }, [visible, shelf, latest]);
+    if (readingChat && notice && !away) {
+      reveal(notice);
+      inform("");
+    }
+  }, [readingChat, notice, away]);
   const reset = () => {
     session.current++;
+    newConversation(newId());
     pending.current?.abort();
     pending.current = undefined;
     coordinator.reset();
@@ -440,7 +385,7 @@ function Conversation({ studio, model }: Props & { model: Model }) {
     tailor.reset();
     write("");
     allow({ ...privateAccess });
-    reveal("");
+    toLatest();
     aim("讨论写作");
     input.current?.focus();
   };
@@ -503,16 +448,19 @@ function Conversation({ studio, model }: Props & { model: Model }) {
     const id = newId();
     const epoch = session.current;
     const clear = () => {
-      if (!fromDesktop && !attachment) {
+      // Each window advances its own log on send. A question from the
+      // companion must not move the writer's bookmark or dismiss alerts.
+      if (fromDesktop) return;
+      if (!attachment) {
         tailor.setMode(undefined);
         write((value) => (value.trim() === question ? "" : value));
         aim("讨论写作");
         deliver(undefined);
         setMode("auto");
       }
-      if (!fromDesktop) panelTo(undefined);
-      pinned.current = true;
-      reveal("");
+      panelTo(undefined);
+      toLatest();
+      inform("");
     };
     const localReply = (
       note: string,
@@ -643,7 +591,7 @@ function Conversation({ studio, model }: Props & { model: Model }) {
         );
         if (origin) {
           remember(origin.id);
-          if (origin.id !== latest?.id) reveal(origin.id);
+          if (!fromDesktop && origin.id !== latest?.id) reveal(origin.id);
         }
         return true;
       }
@@ -738,10 +686,11 @@ function Conversation({ studio, model }: Props & { model: Model }) {
     return true;
   };
   useDesktop(studio, {
+    conversation,
     live,
     scene,
     adopt: (id) => {
-      const offer = turns.slice(-5).find((t) => t.id === id)?.offer;
+      const offer = turns.find((t) => t.id === id)?.offer;
       if (offer) tailor.wear(offer.p);
     },
     model: model.endpoint ? model.model : "",
@@ -782,12 +731,30 @@ function Conversation({ studio, model }: Props & { model: Model }) {
     aim(label);
     input.current?.focus();
   };
+  const actions = useTurnActions({
+    direct,
+    handle,
+    rememberAnswer,
+    openPanel,
+    preview,
+    edit,
+    prompt,
+    undoDisplay: () => void send("撤销刚才的显示设置"),
+    shelf: () => tailor.open(true),
+    wear: (p) => {
+      if (tailor.wear(p)) input.current?.focus();
+    },
+    save: tailor.save,
+    undoWear: () => tailor.undo?.(),
+    draw: (canvas) => void send(undefined, canvas),
+  });
   return (
     <>
       <Perch
         studio={studio}
         busy={thinking}
         visit={() => {
+          if (turns.length || text) return;
           if (check.unread) openPanel("check");
           else if (!notice && dueNow) openPanel("items");
         }}
@@ -810,6 +777,7 @@ function Conversation({ studio, model }: Props & { model: Model }) {
       {(assistantOpen || turns.length > 0) && (
         <aside
           className="assistant-window"
+          data-touch={touchInput || undefined}
           aria-label={live.name + "对话"}
           hidden={!visible}
           inert={busy}
@@ -893,10 +861,7 @@ function Conversation({ studio, model }: Props & { model: Model }) {
               chapter={project.doc.active}
               checking={panel === "check"}
               names={new Map(project.doc.chapters.map((c) => [c.id, c.title]))}
-              back={() => {
-                openPanel();
-                input.current?.focus();
-              }}
+              back={() => openPanel()}
               add={() => {
                 openPanel();
                 changeMode("auto");
@@ -928,10 +893,7 @@ function Conversation({ studio, model }: Props & { model: Model }) {
             <TaskTray
               entries={turns}
               active={active}
-              jump={(id) => {
-                reveal(id);
-                pinned.current = false;
-              }}
+              jump={reveal}
               stop={(job) => handle(job, "stop")}
               guide={direct}
             />
@@ -950,22 +912,7 @@ function Conversation({ studio, model }: Props & { model: Model }) {
           )}
           <div
             hidden={shelf || !!panel}
-            ref={body}
-            onWheel={(e) => {
-              if (e.deltaY < 0) {
-                pinned.current = false;
-                reveal("");
-              }
-            }}
-            onTouchMove={() => {
-              pinned.current = false;
-              reveal("");
-            }}
-            onScroll={(e) => {
-              const el = e.currentTarget;
-              if (el.scrollTop + el.clientHeight >= el.scrollHeight - 5)
-                pinned.current = true;
-            }}
+            ref={log}
             className="conversation"
             role="log"
             aria-live="polite"
@@ -1030,157 +977,20 @@ function Conversation({ studio, model }: Props & { model: Model }) {
               </div>
             ) : null}
             {turns.map((turn) => (
-              <section
+              <TurnView
                 key={turn.id}
-                data-turn={turn.id}
-                className="conversation-turn"
-              >
-                <p className="author-question">{turn.question}</p>
-                {turn.work && (
-                  <WorkLog
-                    work={turn.work}
-                    guide={direct}
-                    stop={(job) => handle(job, "stop")}
-                    retry={(job) => handle(job, "retry")}
-                    answer={(job, text) => handle(job, "retry", text)}
-                    details={(job) => (
-                      <Answer
-                        studio={studio}
-                        content={job.answer!}
-                        place={turn.place}
-                        follow={rememberAnswer}
-                      />
-                    )}
-                  />
-                )}
-                {!turn.work && turn.uses.length > 0 && (
-                  <div className="assistant-steps">
-                    {turn.uses.map((text, i) => (
-                      <span key={i}>
-                        <Check size={13} />
-                        {text}
-                      </span>
-                    ))}
-                  </div>
-                )}
-                {turn.drafts.map((item, i) => (
-                  <Proposal studio={studio} key={i} item={item} />
-                ))}
-                {turn.note && <p className="tailor-note">{turn.note}</p>}
-                {turn.display && (
-                  <div className="display-actions">
-                    {turn.id === previousDisplay?.id && turn.display.change && (
-                      <button
-                        className="link"
-                        type="button"
-                        onClick={() => void send("撤销刚才的显示设置")}
-                      >
-                        撤销设置
-                      </button>
-                    )}
-                    <button
-                      className="link"
-                      type="button"
-                      onClick={() =>
-                        studio.show({ type: "settings", tab: "writing" })
-                      }
-                    >
-                      写作偏好
-                    </button>
-                  </div>
-                )}
-                {turn.feedback && (
-                  <p className="follow-feedback">{turn.feedback}</p>
-                )}
-                {turn.follow && (
-                  <button
-                    className="follow-shortcut"
-                    type="button"
-                    onClick={() => openPanel(turn.follow)}
-                  >
-                    <ListChecks size={14} />
-                    {turn.follow === "check" ? "查看停笔检查" : "查看创作跟进"}
-                  </button>
-                )}
-                {turn.choose === "cast" && project && (
-                  <Cast
-                    studio={studio}
-                    question={turn.question}
-                    locked={!!designId}
-                    pick={(c) =>
-                      preview(
-                        personOffer(c, turn.question),
-                        "请「" + c.name + "」来陪写",
-                        c.text.slice(0, 1800),
-                      )
-                    }
-                  />
-                )}
-                {turn.choose === "shelf" && (
-                  <button
-                    className="link"
-                    type="button"
-                    onClick={() => tailor.open(true)}
-                  >
-                    我的搭档
-                  </button>
-                )}
-                {turn.offer && (
-                  <Fitting
-                    offer={turn.offer}
-                    locked={!!designId}
-                    worn={same(live, turn.offer.p)}
-                    saved={tailor.isSaved(turn.offer.p)}
-                    wear={() => {
-                      if (tailor.wear(turn.offer!.p)) input.current?.focus();
-                    }}
-                    save={
-                      same(turn.offer.p, original)
-                        ? undefined
-                        : () => tailor.save(turn.offer!.p)
-                    }
-                    edit={() => edit(turn.offer!.p)}
-                    undo={tailor.undo}
-                    extra={
-                      model.endpoint &&
-                      (model.painter || turn.excerpt) && (
-                        <Illustration
-                          model={model}
-                          excerpt={turn.excerpt}
-                          p={turn.offer.p}
-                          disabled={!!designId}
-                          draw={(canvas) => void send(undefined, canvas)}
-                        />
-                      )
-                    }
-                  />
-                )}
-                {turn.answer && (
-                  <Answer
-                    studio={studio}
-                    content={turn.answer}
-                    follow={rememberAnswer}
-                    place={turn.drafts.length ? undefined : turn.place}
-                  />
-                )}
-                {turn.error && (
-                  <div className="connection-error" role="alert">
-                    {turn.error}{" "}
-                    <button
-                      className="link"
-                      onClick={() => prompt(turn.question, "讨论写作")}
-                    >
-                      重新编辑
-                    </button>
-                  </div>
-                )}
-                {designId === turn.id && (
-                  <span className="assistant-wait">
-                    <LoaderCircle className="spin" size={14} />
-                    正在想…
-                  </span>
-                )}
-              </section>
+                turn={turn}
+                studio={studio}
+                model={model}
+                actions={actions}
+                project={!!project}
+                canUndoDisplay={turn.id === previousDisplay?.id}
+                designing={turn.id === designId}
+                locked={!!designId && !!(turn.offer || turn.choose)}
+                worn={!!turn.offer && same(live, turn.offer.p)}
+                saved={!!turn.offer && tailor.isSaved(turn.offer.p)}
+                canUndoWear={!!turn.offer && !!tailor.undo}
+              />
             ))}
           </div>
           {!shelf && (
@@ -1323,6 +1133,20 @@ function Conversation({ studio, model }: Props & { model: Model }) {
                     </small>
                   )}
                   <span className="spacer" />
+                  {readingChat && away && (
+                    <IconButton
+                      icon={ArrowDown}
+                      size={16}
+                      className={notice ? "unread-reply" : ""}
+                      label={notice ? "跳到新回复" : "回到最新消息"}
+                      onClick={() => {
+                        if (notice) {
+                          reveal(notice);
+                          inform("");
+                        } else toLatest();
+                      }}
+                    />
+                  )}
                   {waiting && (
                     <button
                       type="button"

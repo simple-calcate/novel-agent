@@ -825,6 +825,9 @@ test("下章约定在对应章节提醒，人工检查不留下后台授权，�
   await page.clock.fastForward(280000);
   expect(requests).toHaveLength(1);
   await button(page, "小鹭写作助手").click();
+  await expect(page.locator(".author-question").last()).toBeInViewport();
+  await expect(page.locator(".follow-status")).toHaveText("本章有 1 项约定");
+  await page.locator(".follow-status").click();
   await expect(follow(page)).toContainText("本章安排");
   await page.locator(".review-head").click();
   await button(page, "发送并检查一次").click();
@@ -1278,4 +1281,142 @@ test("清单达到上限时保留原记录和本轮疑点，新线索清理后�
     status: "open",
   });
   expect(latest.items.slice(1)).toEqual(full.slice(1));
+});
+
+test("收起后收到回复，完整问答回到原会话，新对话隔离迟来的回包", async ({
+  page,
+}) => {
+  await ready(page);
+  await ask(page, "青舟的来处？");
+  await sent(1);
+  reply(1, "从灯下出发。");
+  await expect(page.locator(".ai-answer")).toBeVisible();
+  await ask(page, "那下一站呢？");
+  await sent(2);
+  await input(page).fill("我还在想");
+  await button(page, "收起小鹭").click();
+  reply(2, "路过问津亭。");
+  await expect(page.locator(".pet-notice")).toHaveText("有新回复");
+  await button(page, "小鹭写作助手").click();
+  await expect(input(page)).toHaveValue("我还在想");
+  const answers = page.locator(".ai-answer > p");
+  await expect(answers).toHaveText(["从灯下出发。", "路过问津亭。"]);
+  await expect(answers.last()).toBeInViewport();
+  await ask(page, "旧会话里的桨声");
+  await sent(3);
+  await input(page).press("Escape");
+  await page.keyboard.press("Alt+a");
+  await button(page, "新对话").click();
+  await expect(page.locator(".conversation-turn")).toHaveCount(0);
+  await ask(page, "今天聊什么？");
+  const next = await sent(4);
+  expect(JSON.stringify(next)).not.toMatch(/青舟|问津亭|桨声/);
+  reply(3, "旧会话的迟到回信");
+  reply(4, "今天聊雨。");
+  await expect(answers).toHaveText(["今天聊雨。"]);
+  await input(page).press("Escape");
+  await button(page, "小鹭写作助手").click();
+  await expect(page.locator(".author-question")).toHaveText(["今天聊什么？"]);
+  await expect(answers).toHaveText(["今天聊雨。"]);
+});
+
+test("收起再换作品，旧消息、输入、授权和在途回复不能进下一本书", async ({
+  page,
+}) => {
+  await ready(page, { read: true });
+  await ask(page, "只在甲书里问的故事是什么？");
+  await sent(1);
+  reply(1, "月下有一匹白马。");
+  await expect(page.locator(".ai-answer")).toContainText("白马");
+  await ask(page, "白马去了哪里？");
+  await sent(2);
+  await input(page).fill("甲书的未发送草稿");
+  await button(page, "收起小鹭").click();
+  await button(page, "返回书房").click();
+  await expect(editor(page)).toHaveCount(0);
+  await page.keyboard.press("Alt+a");
+  await expect(page.locator(".conversation-turn")).toHaveCount(0);
+  await expect(input(page)).toHaveValue("");
+  await input(page).press("Escape");
+  await button(page, "新建作品").click();
+  await page.getByLabel("作品名称").fill("乙书" + bookId);
+  await button(page, "开始写作").click();
+  await expect(editor(page)).toBeFocused();
+  await button(page, "小鹭写作助手").click();
+  await expect(input(page)).toHaveValue("");
+  await expect(page.locator(".ai-access summary")).toHaveText("只发对话");
+  await expect(page.locator(".conversation-turn")).toHaveCount(0);
+  reply(2, "甲书的迟来答复。");
+  await ask(page, "新书从哪里开始？");
+  const other = await sent(3);
+  expect(JSON.stringify(other)).not.toMatch(/甲书|白马|月下|银扣|沈霜/);
+  reply(3, "从汐水桥开始。");
+  await expect(page.locator(".ai-answer")).toContainText("汐水桥");
+  await input(page).press("Escape");
+  await button(page, "小鹭写作助手").click();
+  await expect(page.locator(".conversation-turn")).toHaveCount(1);
+  await expect(page.locator(".conversation")).not.toContainText(
+    /甲书|白马|月下/,
+  );
+  await expect(page.locator(".ai-answer")).toBeInViewport();
+});
+
+test("收起前在读旧消息，新答复只提示，点箭头才跳过去", async ({ page }) => {
+  await ready(page);
+  await ask(page, "听见门响，留一段让她慢慢想。");
+  await sent(1);
+  reply(1, "她从窗上的倒影里看见一把伞。".repeat(50));
+  const first = page.locator(".author-question").first();
+  await expect(page.locator(".ai-answer")).toHaveCount(1);
+  await ask(page, "在那之后呢？");
+  await sent(2);
+  const log = page.locator(".conversation");
+  await log.hover();
+  await page.mouse.wheel(0, -4000);
+  await expect(first).toBeInViewport();
+  await expect(button(page, "回到最新消息")).toBeVisible();
+  await button(page, "收起小鹭").click();
+  reply(2, "她把信压在了灯下。");
+  await expect(page.locator(".pet-notice")).toHaveText("有新回复");
+  await button(page, "小鹭写作助手").click();
+  await expect(first).toBeInViewport();
+  const last = page.locator(".ai-answer").last();
+  await expect(last).not.toBeInViewport();
+  await button(page, "跳到新回复").click();
+  await expect(last).toBeInViewport();
+  await expect(last).toContainText("灯下");
+  expect(requests).toHaveLength(2);
+});
+
+test("折叠时更早的任务补回长答复，重开仍从刚才那条消息读起", async ({
+  page,
+}) => {
+  await ready(page);
+  await ask(page, "起草一份大纲，暂时等一下");
+  await sent(1);
+  for (let i = 0; i < 7; i++) {
+    await ask(page, i % 2 ? "写的时候只留计时" : "写的时候只留字数");
+  }
+  const log = page.locator(".conversation");
+  const marker = log.locator(".author-question").nth(3);
+  await marker.evaluate((el) => el.scrollIntoView({ block: "start" }));
+  await expect(button(page, "回到最新消息")).toBeVisible();
+  const offset = () =>
+    marker.evaluate(
+      (el) =>
+        el.getBoundingClientRect().top -
+        el.closest('[role="log"]')!.getBoundingClientRect().top,
+    );
+  const start = await offset();
+  await button(page, "收起小鹭").click();
+  reply(1, "她指了指门口那盏灯。".repeat(100));
+  await expect(page.locator(".pet-notice")).toHaveText("有新回复");
+  await button(page, "小鹭写作助手").click();
+  await expect(marker).toBeInViewport({ timeout: 1200 });
+  expect(Math.abs((await offset()) - start)).toBeLessThan(3);
+  await button(page, "跳到新回复").click();
+  await expect(page.locator(".ai-answer")).toBeInViewport();
+  await button(page, "回到最新消息").click();
+  await expect(log.locator(".tailor-note").last()).toBeInViewport();
+  expect(requests).toHaveLength(1);
 });

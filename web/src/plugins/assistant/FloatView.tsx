@@ -10,11 +10,14 @@ import { isTauri } from "@tauri-apps/api/core";
 import {
   ArrowUp,
   ArrowUpRight,
+  ArrowDown,
   GripHorizontal,
   Minus,
   Square,
   X,
 } from "lucide-react";
+import { receive, type Delivery } from "./transcript";
+import { useLogPosition } from "./useLogPosition";
 import { control, observe, type ConversationView } from "./floating";
 import { Avatar } from "./portrait/Avatar";
 import { original, same } from "./portrait/profile";
@@ -45,30 +48,39 @@ function FloatView() {
     input.current?.focus();
   };
   const base = state?.turns.find((t) => t.id === editing)?.offer;
-  const latest = state?.turns.at(-1);
   const [error, fail] = useState("");
   const input = useRef<HTMLTextAreaElement>(null);
-  const scroll = useRef<HTMLDivElement>(null);
+  const { log, latest, away, reveal } = useLogPosition(
+    expanded,
+    state?.turns,
+    state?.conversation,
+  );
   const start = useRef<{ x: number; y: number; dragging: boolean } | undefined>(
     undefined,
   );
   const inflight = useRef<
     { token: string; question: string; fill: boolean } | undefined
   >(undefined);
-  const session = useRef("");
+  const previous = useRef<ConversationView | undefined>(undefined);
   const failed = () => fail("主窗口没有响应，请回到砚舟。");
   useEffect(() => {
     if (!isTauri()) return;
-    return observe<ConversationView>(
+    return observe<ConversationView & Delivery>(
       "egret-state",
       (view) => {
-        if (session.current !== view.session) {
-          write("");
+        const turns = receive(previous.current, view);
+        if (turns === "stale") return;
+        if (turns === "resync") {
+          void control("ready").catch(failed);
+          return;
+        }
+        if (previous.current?.session !== view.session) {
+          if (previous.current?.conversation !== view.conversation) write("");
           edit("");
           inflight.current = undefined;
           setMode("auto");
           direct(undefined);
-          session.current = view.session;
+          fail("");
         }
         const accepted = inflight.current;
         if (accepted && accepted.token === view.received?.token) {
@@ -82,29 +94,16 @@ function FloatView() {
           } else fail("消息没能提交。请核对任务或回到砚舟。");
           inflight.current = undefined;
         }
-        apply(view);
+        previous.current = { ...view, turns };
+        apply(previous.current);
       },
       failed,
       () => void control("ready").catch(failed),
     );
   }, []);
   useEffect(() => {
-    if (!expanded) return;
-    if (scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
-  }, [
-    expanded,
-    latest?.id,
-    latest?.answer,
-    latest?.note,
-    latest?.error,
-    latest?.uses.length,
-    latest?.work?.jobs.map((j) => j.phase + "-" + j.guides.length).join(","),
-    !!latest?.offer,
-    state?.waiting,
-  ]);
-  useEffect(() => {
     if (expanded) input.current?.focus();
-  }, [expanded, state?.session]);
+  }, [expanded, state?.conversation]);
   const change = (open: boolean, back = false, turn?: string) => {
     if (!isTauri()) return;
     const frame = {
@@ -172,9 +171,10 @@ function FloatView() {
     const token = newId();
     if (editing && !base) {
       edit("");
-      fail("这一版已经滑出小窗，请回到砚舟继续改。");
+      fail("这次试装已经结束，请重新选择造型。");
       return;
     }
+    latest();
     inflight.current = { token, question, fill: !chosen };
     void control("ask", {
       text: question,
@@ -233,6 +233,15 @@ function FloatView() {
           </div>
           <GripHorizontal size={15} />
         </div>
+        {away && (
+          <button
+            title="回到最新消息"
+            aria-label="回到最新消息"
+            onClick={latest}
+          >
+            <ArrowDown size={17} />
+          </button>
+        )}
         <button
           title="回到砚舟"
           aria-label="回到砚舟"
@@ -270,14 +279,7 @@ function FloatView() {
           entries={state.turns}
           active={state.active}
           guide={guide}
-          jump={(id) =>
-            Array.from(
-              scroll.current?.querySelectorAll<HTMLElement>("[data-turn]") ??
-                [],
-            )
-              .find((el) => el.dataset.turn === id)
-              ?.scrollIntoView({ block: "nearest" })
-          }
+          jump={reveal}
           stop={(job) =>
             void control("stop", {
               job: job === "*" ? undefined : job,
@@ -286,7 +288,7 @@ function FloatView() {
           }
         />
       )}
-      <div className="float-log" ref={scroll} role="log" aria-live="polite">
+      <div className="float-log" ref={log} role="log" aria-live="polite">
         {state && !state.turns.length && (
           <div className="hello">
             <h3>想到什么了？</h3>

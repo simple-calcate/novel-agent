@@ -1,8 +1,9 @@
+import { memo } from "react";
 import { type Props, useMetrics } from "../../host/studio";
 import { BookOpen, ChevronDown } from "lucide-react";
 import { cursor, selectionText, type Access as Scope } from "./tools";
 
-export function Access({
+export const Access = memo(function Access({
   studio,
   scope,
   onChange,
@@ -102,4 +103,4 @@ export function Access({
       </fieldset>
     </details>
   );
-}
+});

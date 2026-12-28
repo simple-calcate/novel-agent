@@ -308,8 +308,6 @@
 .pet-notice {
   position: absolute;
   bottom: 90%;
-  left: 50%;
-  transform: translateX(-50%);
   color: var(--green);
   background: var(--surface);
   font-size: 11px;
@@ -321,6 +319,15 @@
   padding: 2px 6px;
   box-shadow: 0 3px 9px #24423812;
   pointer-events: none;
+}
+.pet-notice[data-below] {
+  top: 90%;
+  bottom: auto;
+}
+.ask .unread-reply {
+  color: var(--surface);
+  background: var(--green);
+  border-radius: 50%;
 }
 .float-options {
   justify-content: space-between;

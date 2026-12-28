@@ -445,7 +445,7 @@ html[data-theme="night"] .rest-painting {
 }
 html[data-quiet]:not([data-keep~="status"])
   #root:not(:has(> .pause-line[data-show][data-place="foot"]))
-  .writer-status[data-touch]:has(.next-paragraph) {
+  .writer-status[data-next] {
   opacity: 1;
   background: transparent;
   border-color: transparent;
@@ -455,7 +455,7 @@ html[data-quiet]:not([data-keep~="status"])
 }
 html[data-quiet]:not([data-keep~="status"])
   #root
-  .writer-status[data-touch]:has(.next-paragraph)
+  .writer-status[data-next]
   > :not(.next-paragraph) {
   opacity: 0;
   pointer-events: none;

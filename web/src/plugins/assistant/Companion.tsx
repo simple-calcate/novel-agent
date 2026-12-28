@@ -97,6 +97,9 @@ export function Perch({
     assistantOpen
   )
     return null;
+  // Anchor the same fraction of the label and the avatar so dragging the
+  // pet against either edge never clips its notification.
+  const anchor = (pos?.x ?? 1) * 100 + "%";
   return (
     <button
       type="button"
@@ -125,6 +128,7 @@ export function Perch({
         setDrag(false);
       }}
       aria-label={p.name + "写作助手"}
+      aria-description={note}
       title={studio.commandTitle(
         note ?? (busy ? p.name + "正在思考" : "和" + p.name + "聊聊 · 可拖动"),
         "assistant",
@@ -138,7 +142,17 @@ export function Perch({
       }}
     >
       <Avatar p={p} scene={scene} />
-      {note ? <span className="pet-notice">{note}</span> : busy && <i />}
+      {note ? (
+        <span
+          className="pet-notice"
+          style={{ left: anchor, transform: "translateX(-" + anchor + ")" }}
+          data-below={(pos && pos.y < 0.1) || undefined}
+        >
+          {note}
+        </span>
+      ) : (
+        busy && <i />
+      )}
     </button>
   );
 }

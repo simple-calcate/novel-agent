@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 
+import type { Transcript } from "./transcript";
 import type { Profile, Scene } from "./portrait/profile";
 import type { WorkView, Activity } from "./agents/routing";
 import type { Mode } from "./agents/plan";
@@ -16,10 +17,10 @@ export interface MessageView extends DesignTurn {
   follow?: "items" | "check";
   feedback?: string;
 }
-export interface ConversationView {
+export interface ConversationView extends Transcript {
+  conversation: string;
   live: Profile;
   scene: Scene;
-  session: string;
   book: string;
   model: string;
   theme: "night" | "paper";
@@ -33,7 +34,6 @@ export interface ConversationView {
   received?: { token: string; ok: boolean };
   review: boolean;
   scope: string;
-  turns: MessageView[];
 }
 export type DesktopAction = {
   type: "ready" | "closed" | "stop" | "return" | "ask" | "wear" | "retry";
