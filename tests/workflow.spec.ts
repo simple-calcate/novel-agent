@@ -443,6 +443,30 @@ test("素材页新建和删除，章节引用关联实际的内容版本", async
   ).toBeVisible();
 });
 
+test("书架还在刷新时就能直接写下新书的第一句", async ({ page }) => {
+  let resume!: () => void;
+  const wait = new Promise<void>((resolve) => (resume = resolve));
+  await page.route(
+    "**/api/v1/book.list",
+    async (request) => {
+      await wait;
+      await request.continue();
+    },
+    { times: 1 },
+  );
+  try {
+    await create(page, "潮声未歇");
+    await expect(editor(page)).toBeFocused();
+    await page.keyboard.insertText("潮声一夜未歇。");
+    await expect(editor(page)).toContainText("潮声一夜未歇。");
+  } finally {
+    resume();
+  }
+  await saved(page);
+  await page.reload();
+  await expect(editor(page)).toContainText("潮声一夜未歇。");
+});
+
 test("即使关闭轨迹，单独的 JSON 作品备份也能连同卡片一起还原为新作品", async ({
   page,
 }) => {
@@ -459,9 +483,9 @@ test("即使关闭轨迹，单独的 JSON 作品备份也能连同卡片一起�
   await menu(page, "导出").click();
   await page.getByRole("button", { name: /JSON.*作品备份/ }).click();
   const backup = await download(page, "导出 JSON");
-  expect(JSON.parse(backup).snapshot.doc.cards[0].content).toBe(
-    "留下雨后的余味",
-  );
+  const { doc, bodies } = JSON.parse(backup).snapshot;
+  expect(doc.cards[0].content).toBe("留下雨后的余味");
+  expect(bodies[doc.active]).toBe("水面有光。\n// 私下标记");
   await button(page, "返回书房").click();
   await page.locator("input[type=file]").setInputFiles({
     name: "作品包.json",

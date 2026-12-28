@@ -101,6 +101,66 @@ it("waits for sustained input, stops at last edit, and subtracts every break", (
   r.input(first);
   expect(r.review()?.words).toBe(5);
 });
+it("distinguishes showing tools from a sustained break, even after a one-character correction", () => {
+  vi.useFakeTimers({ now: 1000 });
+  const r = new WritingRhythm();
+  r.input({ ...first, boundary: true });
+  vi.advanceTimersByTime(500);
+  r.wake();
+  vi.advanceTimersByTime(1000);
+  r.input({ ...first, words: 1, boundary: true });
+  vi.advanceTimersByTime(5300);
+  r.input(first);
+  expect(r.review()).toMatchObject({ duration: 6800, breaks: 0 });
+  r.wake();
+  vi.advanceTimersByTime(15000);
+  r.input(first);
+  expect(r.review()).toMatchObject({ duration: 6800, breaks: 1 });
+});
+it("counts a long committed IME selection as writing, without storing candidates", () => {
+  vi.useFakeTimers({ now: 1000 });
+  const r = new WritingRhythm();
+  r.composing();
+  vi.advanceTimersByTime(800);
+  expect(r.review()).toBeUndefined();
+  r.input({ ...first, boundary: true });
+  r.composed();
+  vi.advanceTimersByTime(3200);
+  r.composing();
+  vi.advanceTimersByTime(11000);
+  r.input({ ...first, boundary: true });
+  r.composed();
+  expect(r.review()).toMatchObject({
+    words: 10,
+    started: 1000,
+    ended: 16000,
+    duration: 15000,
+    breaks: 0,
+  });
+  vi.advanceTimersByTime(10000);
+  r.composing();
+  vi.advanceTimersByTime(3000);
+  r.input(first);
+  r.composed();
+  expect(r.review()).toMatchObject({ duration: 18000, breaks: 1 });
+});
+it("does not start a session for cancelled or abandoned pre-edit text", () => {
+  vi.useFakeTimers({ now: 5000 });
+  const r = new WritingRhythm();
+  r.composing();
+  vi.advanceTimersByTime(3000);
+  r.composed();
+  expect(r.review()).toBeUndefined();
+  r.composing();
+  vi.advanceTimersByTime(SESSION_GAP);
+  r.input(first);
+  r.composed();
+  expect(r.review()).toMatchObject({
+    started: Date.now(),
+    duration: 0,
+    breaks: 0,
+  });
+});
 it("holds for IME, dismisses on demand, and keeps privacy switches independent", () => {
   vi.useFakeTimers();
   const r = new WritingRhythm();

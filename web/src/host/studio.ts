@@ -528,8 +528,11 @@ export class Studio {
       this.update({ busy: false });
     }
   };
+  private shelfRequest = 0;
   async refresh() {
-    this.update({ books: await call("book.list", {}) });
+    const serial = ++this.shelfRequest;
+    const books = await call("book.list", {});
+    if (serial === this.shelfRequest) this.update({ books });
   }
   private onSave = (status: Status, ack?: Ack) => {
     const p = this.state.project;
@@ -914,9 +917,11 @@ export class Studio {
         })
       : await call("book.create", input);
     await this.enter(p);
-    await this.refresh();
+    // Keep the first visible frame editable. Waiting for the shelf after
+    // mounting the paper would leave a visible but inert editor under guard.
     this.preferences({ guideDone: true });
     this.focusSoon();
+    void this.refresh().catch((e) => this.toast(explain(e), true));
   }
   private async direct(book: BookRef, op: Op) {
     return call("manuscript.commit", {

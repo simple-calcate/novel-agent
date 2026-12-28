@@ -16,6 +16,7 @@ export type PassageStats = Tally & {
   ended: number;
   facts: Observation[];
   breaks: number;
+  pauseAfterMs: number;
 };
 export type RhythmView = {
   phase: "ready" | "writing" | "pause";
@@ -102,11 +103,11 @@ export class WritingRhythm {
   private activeMs = 0;
   private breaks = 0;
   private first?: number;
-  private previous?: number;
+  private recentStroke?: number;
   private lastInput?: number;
+  private composingAt?: number;
   private interval = 0;
   private engaged = false;
-  private boundary = false;
   private options: RhythmOptions = defaultRhythm;
   private measuring = true;
   private passage = new Passage();
@@ -151,7 +152,6 @@ export class WritingRhythm {
   }
   private schedule() {
     clearTimeout(this.timer);
-    this.interval = pauseAfter(this.options.pauseDelay, this.boundary);
     this.timer = setTimeout(this.pause, this.interval);
   }
   private expire(now: number) {
@@ -203,23 +203,34 @@ export class WritingRhythm {
     this.expire(now);
     const size = stroke.words + stroke.thoughts + stroke.revised;
     if (!this.engaged && !size) return;
-    const gap = this.previous === undefined ? Infinity : now - this.previous;
+    // Waking the controls resets visual focus, not the author's clock.
+    // A break is the gap between the last edit and the next stroke's start.
+    // Time spent choosing IME candidates counts only when text commits.
+    const start =
+      this.composingAt !== undefined &&
+      this.composingAt <= now &&
+      now - this.composingAt < SESSION_GAP
+        ? Math.max(this.composingAt, this.lastInput ?? this.composingAt)
+        : now;
     if (this.measuring) {
-      this.first ??= now;
+      this.first ??= start;
       this.total.words += stroke.words;
       this.total.thoughts += stroke.thoughts;
       this.total.revised += stroke.revised;
+      this.activeMs += now - start;
       if (this.lastInput !== undefined) {
-        if (gap >= 0 && gap < this.interval) this.activeMs += gap;
-        else if (now > this.lastInput) this.breaks++;
+        const idle = start - this.lastInput;
+        if (idle < this.interval) this.activeMs += idle;
+        else this.breaks++;
       }
     }
-    this.boundary = stroke.boundary;
-    this.previous = this.lastInput = now;
+    const gap =
+      this.recentStroke === undefined ? Infinity : start - this.recentStroke;
+    this.recentStroke = this.lastInput = now;
+    this.interval = pauseAfter(this.options.pauseDelay, stroke.boundary);
     // A lone correction should not hide the controls. A composed phrase can
     // arrive as one transaction, and a returning writer is already engaged.
     if (!this.engaged && size < 3 && gap > 4000) {
-      this.interval = 4001;
       this.forgetLater();
       return;
     }
@@ -228,11 +239,13 @@ export class WritingRhythm {
     this.schedule();
   }
   composing() {
+    if (this.measuring) this.composingAt = Date.now();
     if (!this.engaged) return;
     clearTimeout(this.timer);
     this.publish({ phase: "writing", last: this.view.last });
   }
   composed() {
+    this.composingAt = undefined;
     if (this.engaged) this.schedule();
   }
   live() {
@@ -253,13 +266,14 @@ export class WritingRhythm {
       duration: this.activeMs,
       ended: this.lastInput,
       breaks: this.breaks,
+      pauseAfterMs: this.interval,
       facts: this.passage
         .facts()
         .filter((f) => this.options.pauseShow.includes(f.kind)),
     };
   }
   private pause = () => {
-    this.previous = undefined;
+    this.recentStroke = undefined;
     const last = this.review();
     if (!last) {
       this.wake();
@@ -269,8 +283,8 @@ export class WritingRhythm {
     this.forgetLater();
   };
   wake = () => {
-    if (!this.engaged && this.previous === undefined) return;
-    this.previous = undefined;
+    if (!this.engaged && this.recentStroke === undefined) return;
+    this.recentStroke = undefined;
     this.engaged = false;
     this.publish(initial);
     this.forgetLater();
@@ -278,7 +292,8 @@ export class WritingRhythm {
   reset = () => {
     clearTimeout(this.timer);
     this.total = empty();
-    this.first = this.previous = this.lastInput = undefined;
+    this.first = this.recentStroke = this.lastInput = undefined;
+    this.composingAt = undefined;
     this.engaged = false;
     this.activeMs = this.breaks = 0;
     this.passage.clear();

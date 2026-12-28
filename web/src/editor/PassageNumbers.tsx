@@ -131,14 +131,16 @@ export function LiveWriting({ studio }: Props) {
 function Review({ summary: s, show, progress }: Detail) {
   const now = useTime();
   const { first, facts } = rows(s, show, now, progress);
-  const elapsed = Math.max(s.ended, now) - s.started;
+  const idle = Math.max(0, now - s.ended);
+  const paused = idle >= s.pauseAfterMs;
+  const priorRest = s.ended - s.started - s.duration;
   const metrics = [
     ["落笔", clock(s.started)],
-    ["停笔", clock(s.ended)],
-    ["到现在", duration(elapsed)],
+    [paused ? "停笔" : "最后一笔", clock(s.ended)],
+    ["到现在", duration(s.ended - s.started + idle)],
     ["实际写作", duration(s.duration)],
-    ["这次已歇", duration(now - s.ended)],
-    ["累计休息", duration(elapsed - s.duration)],
+    [paused ? "这次已歇" : "距上一笔", duration(idle)],
+    ["累计休息", duration(priorRest + (paused ? idle : 0))],
   ];
   return (
     <section className="writing-review" aria-label="本次写作">
@@ -165,7 +167,7 @@ function Review({ summary: s, show, progress }: Detail) {
         </ul>
       )}
       <p className="tip">
-        从第一笔算起，已停笔 {number(s.breaks + 1)}{" "}
+        从第一笔算起，已停笔 {number(s.breaks + Number(paused))}{" "}
         次。写作时长按连续输入的间隔估算。离开作品或停笔 30 分钟后重新计算。
       </p>
     </section>

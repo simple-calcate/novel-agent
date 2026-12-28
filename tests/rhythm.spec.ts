@@ -43,6 +43,9 @@ test("动笔让出视线，轻歇时在正文下展示本次数据，继续写�
   page,
 }) => {
   await ready(page);
+  // Exclude the wall time spent waiting for layout and assertions. Our two
+  // simulated rests add up to 34.82s, close to the next displayed second.
+  await page.clock.pauseAt(new Date(Date.now() + 60_000));
   const surface = page.locator(".cm-scroller").first();
   const box = await surface.boundingBox();
   await page.keyboard.insertText("沈");
@@ -81,11 +84,36 @@ test("动笔让出视线，轻歇时在正文下展示本次数据，继续写�
   const review = page.locator(".writing-review");
   await expect(review).toContainText("已停笔 2 次");
   await expect(review).toContainText("有 2 处引语");
-  await expect(review).toContainText("累计休息");
-  await expect(review).toContainText("00:34");
+  await expect(
+    review.locator("dl div").filter({ hasText: "累计休息" }).locator("dd"),
+  ).toHaveText("00:34");
+  await page.clock.resume();
   await page.keyboard.press("Escape");
   await expect(editor(page)).toBeFocused();
   await expect(editor(page)).toContainText("？”又");
+});
+test("短暂调出工具和查看成长不算停笔，超过句末等待时间才开始计休息", async ({
+  page,
+}) => {
+  await ready(page);
+  await page.clock.pauseAt(new Date(Date.now() + 60_000));
+  await page.keyboard.insertText("落日。");
+  await page.keyboard.press("Escape");
+  await page.clock.fastForward(3000);
+  await page.locator(".today-written").click();
+  const review = page.locator(".writing-review");
+  const rest = review
+    .locator("dl div")
+    .filter({ hasText: "累计休息" })
+    .locator("dd");
+  await expect(review).toContainText("已停笔 0 次");
+  await expect(rest).toHaveText("00:00");
+  await page.clock.fastForward(5000);
+  await expect(review).toContainText("已停笔 1 次");
+  await expect(rest).toHaveText("00:08");
+  await page.clock.resume();
+  await page.keyboard.press("Escape");
+  await expect(editor(page)).toBeFocused();
 });
 test("主对话离线调节两阶段，撤销后设置仍生效，不改文稿", async ({ page }) => {
   await ready(page);
