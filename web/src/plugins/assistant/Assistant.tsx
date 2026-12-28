@@ -17,7 +17,7 @@ import {
   Square,
 } from "lucide-react";
 import { type Props, useStudio } from "../../host/studio";
-import { native, explain } from "../../host/bridge";
+import { desktop, explain } from "../../host/bridge";
 import { newId } from "../../host/queue";
 import { IconButton } from "../../shared/ui";
 import { connection, useModel, type Model } from "./connection";
@@ -856,7 +856,7 @@ function Conversation({ studio, model }: Props & { model: Model }) {
                 {!!outstanding && <i />}
               </button>
             )}
-            {native && (
+            {desktop && (
               <IconButton
                 icon={floating ? PinOff : Pin}
                 label={floating ? "收回桌面" + live.name : "悬浮到桌面"}

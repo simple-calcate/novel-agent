@@ -18,6 +18,9 @@
     "generate": "node scripts/generate.mjs",
     "test:native": "node scripts/native-smoke.mjs",
     "bench:ui": "npm run build && cargo build --locked --release -p yanzhou-web && node scripts/bench-ui.mjs",
+    "android:init": "node scripts/android.mjs --init",
+    "package:windows": "node scripts/windows.mjs",
+    "package:android": "node scripts/android.mjs",
     "package:linux": "npm run package && cargo build --release --locked -p yanzhou-engine --bin yz-data && bash scripts/pack-linux.sh"
   },
   "dependencies": {

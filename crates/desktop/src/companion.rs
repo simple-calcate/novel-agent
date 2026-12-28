@@ -8,13 +8,6 @@ use tauri::{
 use yanzhou_engine::{Fault, Result};
 
 const PET: &str = "egret";
-pub fn editor(window: &WebviewWindow) -> Result<()> {
-    if window.label() == "main" {
-        Ok(())
-    } else {
-        Err(Fault::invalid("请回到稿纸进行这项操作。"))
-    }
-}
 fn failure(_: tauri::Error) -> Fault {
     Fault::new("window", "无法操作桌面小鹭，请在稿纸中继续。")
 }
@@ -89,7 +82,10 @@ fn spawn(main: &WebviewWindow) -> tauri::Result<()> {
         return pet.show();
     }
     let app = main.app_handle().clone();
-    let pet = WebviewWindowBuilder::new(&app, PET, WebviewUrl::App("egret.html".into()))
+    let builder = WebviewWindowBuilder::new(&app, PET, WebviewUrl::App("egret.html".into()));
+    #[cfg(target_os = "windows")]
+    let builder = builder.disable_drag_drop_handler();
+    let pet = builder
         .title("小鹭 · 砚舟")
         .decorations(false)
         // An unresizable GTK window can force WebKit's 200 px natural

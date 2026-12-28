@@ -878,3 +878,71 @@ input.book-title-edit:focus {
     display: none;
   }
 }
+
+/* A soft keyboard has no reliable Shift+Enter. Put the alternate paragraph
+   action on the thumb edge and keep the current paragraph toggle separate. */
+.writer-status[data-touch] {
+  min-height: 44px;
+}
+.writer-status[data-touch] .writing-kind {
+  min-height: 32px;
+  min-width: 44px;
+}
+.writer-status .next-paragraph {
+  display: inline-flex;
+  order: -1;
+  align-items: center;
+  gap: 5px;
+  min-height: 44px;
+  padding-inline: 4px;
+  color: var(--green);
+  font-size: 13px;
+  white-space: nowrap;
+  touch-action: manipulation;
+}
+@media (max-width: 620px) {
+  .writer-status[data-touch] .record-button,
+  .writer-status[data-touch] .save-indicator:not(.failure) span {
+    display: none;
+  }
+  .writer-status[data-touch] {
+    gap: 9px;
+    padding-inline: 11px;
+  }
+}
+@media (max-width: 415px) {
+  #root .writer-status[data-touch] .today-written.optional {
+    display: none;
+  }
+}
+
+/* A landscape IME can leave as little as 140 CSS pixels of paper. */
+@media (max-height: 280px) {
+  #root :is(.writer, .folio-paper):has(.writer-status[data-touch]) {
+    --text-gutter: 24px;
+    .writer-top,
+    .folio-header {
+      height: 36px;
+      min-height: 0;
+    }
+    .writer-status,
+    .writer-status .next-paragraph {
+      height: 36px;
+      min-height: 36px;
+    }
+    .text-surface:not(:has(.chapter-title-edit)) {
+      --title-height: 0px;
+      --paragraph-start: 5px;
+    }
+    .chapter-heading:not(:has(.chapter-title-edit)) {
+      display: none;
+    }
+    .cm-scroller {
+      scroll-padding-block: 4px;
+    }
+    .cm-content {
+      line-height: min(1.6em, 33px);
+      padding-bottom: 32px;
+    }
+  }
+}

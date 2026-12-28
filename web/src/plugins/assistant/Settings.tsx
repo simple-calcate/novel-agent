@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { type Props, useStudio } from "../../host/studio";
 import { floatPet } from "./Desktop";
-import { native, explain } from "../../host/bridge";
+import { desktop, explain } from "../../host/bridge";
 import { SwitchControl } from "../../shared/ui";
 import { connection, useModel } from "./connection";
 export function AssistantSettings({ studio }: Props) {
@@ -33,7 +33,7 @@ export function AssistantSettings({ studio }: Props) {
           }
         />
       </div>
-      {native && (
+      {desktop && (
         <div className="setting-row">
           <div>
             <strong>桌面悬浮</strong>

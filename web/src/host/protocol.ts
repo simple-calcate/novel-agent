@@ -551,7 +551,7 @@ export type TrainingRequest = {
   options: SampleOptions;
   revision: number;
 };
-export type Transport = "desktop" | "web";
+export type Transport = "desktop" | "android" | "web";
 export type Typesetting = "original" | "indented" | "compact" | "spaced";
 export type Use =
   "browse" | "read" | "cite" | "ask" | "lookup" | "accept" | "return";

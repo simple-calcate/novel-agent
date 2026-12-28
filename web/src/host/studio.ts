@@ -12,6 +12,7 @@ import type {
   Backup,
   Card,
   Chapter,
+  Client,
   Create,
   Gesture,
   Growth,
@@ -33,7 +34,9 @@ import {
   type FileFormat,
   call,
   explain,
-  native,
+  android,
+  desktop,
+  transport,
   saveText,
   safeName,
   saveExport,
@@ -304,7 +307,7 @@ export class Studio {
     return key ? title + " (" + key + ")" : title;
   }
   keyLabel(id: Command) {
-    return display(this.state.prefs.shortcuts, id);
+    return android ? "" : display(this.state.prefs.shortcuts, id);
   }
   private growthTimer?: ReturnType<typeof setTimeout>;
   private growthRequest = 0;
@@ -430,6 +433,7 @@ export class Studio {
   private applyPrefs() {
     const prefs = this.state.prefs;
     const root = document.documentElement;
+    root.dataset.platform = transport;
     root.dataset.theme = prefs.theme;
     root.dataset.interface = prefs.view;
     root.style.setProperty("--writing-size", prefs.size + "px");
@@ -514,7 +518,7 @@ export class Studio {
     this.update({ modal });
   }
   close() {
-    if (this.state.modal && this.state.project) this.focusSoon();
+    if (!android && this.state.modal && this.state.project) this.focusSoon();
     this.update({ modal: null });
   }
   guard = async (job: () => Promise<void>) => {
@@ -604,7 +608,7 @@ export class Studio {
           name: "open",
           chapter: this.state.project.doc.active,
           client: {
-            host: native ? "desktop" : "web",
+            host: transport,
             view: this.state.prefs.view,
             engine: version,
             fingerprint,
@@ -680,7 +684,7 @@ export class Studio {
       assistantRequest: open ? this.state.assistantRequest : undefined,
       ...(open ? { panel: "none" as const } : {}),
     });
-    if (!open) this.focusSoon();
+    if (!android && !open) this.focusSoon();
   }
   gesture(name: Gesture, selection?: Selection, view = this.state.prefs.view) {
     const project = this.state.project;
@@ -691,10 +695,10 @@ export class Studio {
       !this.pendingChange
     ) {
       const { fingerprint, version } = this.boot.plan;
-      const client =
+      const client: Client | undefined =
         name === "open" || name === "switchView" || name === "resume"
           ? {
-              host: native ? ("desktop" as const) : ("web" as const),
+              host: transport,
               view,
               engine: version,
               fingerprint,
@@ -1579,8 +1583,44 @@ export class Studio {
       await this.enter(await call("book.open", { id: value.id }));
     this.toast("已恢复未完成的保存");
   }
+  private async androidBack(exit: (code: number) => Promise<void>) {
+    const { busy, modal, assistantOpen, focus, reading, panel, page } =
+      this.state;
+    if (busy || this.closing) return;
+    if (
+      document.querySelector(
+        '[role="menu"], .cm-tooltip-autocomplete, .cm-search',
+      )
+    ) {
+      const target = document.activeElement ?? document;
+      const consumed = !target.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Escape",
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+      if (consumed) return;
+    }
+    if (modal) this.close();
+    else if (assistantOpen) this.assistant(false);
+    else if (reading) this.read();
+    else if (focus) this.toggleFocus();
+    else if (panel !== "none") this.panel("none");
+    else if (this.rhythm.get().phase !== "ready") this.rhythm.wake();
+    else if (page !== "library") await this.go("library");
+    else await exit(0);
+  }
   async protectClose() {
-    if (native) {
+    if (android) {
+      const { onBackButtonPress, exit } = await import("@tauri-apps/api/app");
+      await onBackButtonPress(
+        () =>
+          void this.androidBack(exit).catch((e) =>
+            this.toast(explain(e), true),
+          ),
+      );
+    } else if (desktop) {
       const { getCurrentWindow } = await import("@tauri-apps/api/window");
       const w = getCurrentWindow();
       await w.onCloseRequested(async (e) => {
@@ -1619,6 +1659,7 @@ export class Studio {
     document.addEventListener("visibilitychange", () => {
       if (this.closing || this.state.busy) return;
       if (document.hidden) {
+        this.editor?.finishComposition();
         this.remember();
         this.gesture("pause");
         this.autoFlush();

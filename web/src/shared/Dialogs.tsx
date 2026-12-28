@@ -19,7 +19,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { type Props, useStudio } from "../host/studio";
-import { call, explain, native, saveText } from "../host/bridge";
+import { call, explain, native, android, saveText } from "../host/bridge";
 import type { Hit } from "../host/protocol";
 import { Dialog, Empty, Footer, IconButton, SwitchControl } from "./ui";
 import { BookForm, CardForm, ExportForm, TitleForm } from "./Forms";
@@ -38,7 +38,8 @@ function SystemPanel({ studio }: Props) {
         {plan.modules.length} 个模块 · {methods.length} 个接口
       </div>
       <p className="tip">
-        文稿保存在本地 SQLite。{native ? "桌面进程" : "本机服务"}
+        文稿保存在本地 SQLite。
+        {android ? "安卓应用" : native ? "桌面进程" : "本机服务"}
         按下列顺序装配模块，耗时{" "}
         <span style={{ whiteSpace: "nowrap" }}>
           {(plan.micros / 1000).toFixed(2)} ms。
@@ -122,10 +123,10 @@ function SettingsDialog({
                 <p className="tip">
                   {prefs.paragraphMode === "think"
                     ? "正文、思路写完都接着写思路。" +
-                      (studio.keyLabel("prose") || "点底栏的思路") +
+                      (studio.keyLabel("prose") || "点底栏「续正文」") +
                       " 回到正文。"
                     : "换段默认写正文。" +
-                      (studio.keyLabel("thought") || "点底栏的正文") +
+                      (studio.keyLabel("thought") || "点底栏「写思路」") +
                       " 写思路。"}
                 </p>
               </div>

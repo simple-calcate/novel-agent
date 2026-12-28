@@ -437,3 +437,42 @@ html[data-theme="night"] .rest-painting {
     display: none;
   }
 }
+
+/* Only the key missing from a software keyboard stays reachable as the
+   chrome recedes. Invisible neighbours must never respond to a blind tap. */
+#root .writer-status[data-touch] > * {
+  transition: opacity 0.21s ease-out;
+}
+html[data-quiet]:not([data-keep~="status"])
+  #root:not(:has(> .pause-line[data-show][data-place="foot"]))
+  .writer-status[data-touch]:has(.next-paragraph) {
+  opacity: 1;
+  background: transparent;
+  border-color: transparent;
+  transition:
+    border-color 0.55s ease,
+    background-color 0.55s ease;
+}
+html[data-quiet]:not([data-keep~="status"])
+  #root
+  .writer-status[data-touch]:has(.next-paragraph)
+  > :not(.next-paragraph) {
+  opacity: 0;
+  pointer-events: none;
+  transition-duration: 0.65s;
+}
+html[data-quiet]:not([data-keep~="status"])
+  #root
+  .writer-status
+  .next-paragraph {
+  opacity: 0.75;
+}
+
+@media (max-height: 280px) {
+  .pause-line[data-place="head"] .pause-fact:nth-child(3) {
+    display: none;
+  }
+  .pause-line:not([data-place="landscape"]) .rest-painting {
+    max-height: 30px;
+  }
+}

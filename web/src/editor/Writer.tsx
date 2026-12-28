@@ -12,6 +12,7 @@ import { createPortal } from "react-dom";
 import {
   AlignJustify,
   ArrowDown,
+  CornerDownLeft,
   CornerUpLeft,
   Copy,
   Eye,
@@ -42,7 +43,7 @@ import {
   Undo2,
   X,
 } from "lucide-react";
-import { copyPlain } from "../host/bridge";
+import { android, copyPlain } from "../host/bridge";
 import type { Chapter } from "../host/protocol";
 import { type Props, useMetrics, useStudio } from "../host/studio";
 import { number } from "../host/text";
@@ -325,6 +326,21 @@ export function TextSurface({ studio }: Props) {
     };
   }, [studio, reading]);
   const scroller = reading ? proofScroll : studio.buffer.view?.scrollDOM;
+  // The Android WebView resizes for the IME and for rotation. Only follow
+  // a focused caret on resize, never a scroll or the reader's selection.
+  useLayoutEffect(() => {
+    if (!touchWriting || !scroller || reading) return;
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => studio.buffer.fitCaret());
+    });
+    observer.observe(scroller);
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+    };
+  }, [studio, scroller, reading]);
   useLayoutEffect(() => {
     const heading = scroller?.querySelector<HTMLElement>(".chapter-heading");
     if (!scroller || !heading || !ref.current?.parentElement) return;
@@ -509,6 +525,10 @@ export function MoreTools({ studio }: Props) {
     </Menu>
   );
 }
+const touchWriting =
+  android ||
+  (typeof window !== "undefined" &&
+    window.matchMedia("(pointer: coarse)").matches);
 export function WriterStatus({ studio }: Props) {
   const { project, prefs, growth } = useStudio(studio);
   const { words, selected, line, inComment } = useMetrics(studio);
@@ -537,10 +557,14 @@ export function WriterStatus({ studio }: Props) {
   const goal = project.doc.details.goal;
   const total = otherWords + words;
   return (
-    <footer className="writer-status">
+    <footer className="writer-status" data-touch={touchWriting || undefined}>
       <button
         className="writing-kind"
         aria-pressed={inComment}
+        onPointerDown={(e) => {
+          if (touchWriting && !studio.buffer.view?.composing)
+            e.preventDefault();
+        }}
         title={studio.commandTitle(
           "切换本段为" + (inComment ? "正文" : "思路"),
           "convert",
@@ -552,6 +576,25 @@ export function WriterStatus({ studio }: Props) {
       >
         {inComment ? "思路" : "正文"}
       </button>
+      {touchWriting &&
+        !selected &&
+        !thoughtSelected &&
+        !studio.get().returnTo && (
+          <button
+            className="next-paragraph"
+            onPointerDown={(e) => {
+              if (!studio.buffer.view?.composing) e.preventDefault();
+            }}
+            onClick={() => {
+              if (prefs.paragraphMode === "think")
+                studio.buffer.paragraph(true);
+              else studio.comment();
+            }}
+          >
+            <CornerDownLeft size={14} />
+            {prefs.paragraphMode === "think" ? "续正文" : "写思路"}
+          </button>
+        )}
       <span>本章 {number(words)} 字</span>
       {growth?.enabled && (
         <button
@@ -622,6 +665,7 @@ export function WriterStatus({ studio }: Props) {
           回到落笔处
         </button>
       ) : (
+        !touchWriting &&
         prefs.writingHint && (
           <>
             <span className="writing-hint">

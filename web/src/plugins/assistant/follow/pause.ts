@@ -129,20 +129,15 @@ export class PauseReview {
       this.activityAt = Date.now();
       this.schedule();
     });
-    const composing = (e: CompositionEvent) => {
-      if (
-        e.target instanceof Node &&
-        this.view()?.contentDOM.contains(e.target)
-      ) {
-        this.activityAt = Date.now();
-        if (this.controller) this.cancel();
-        this.schedule();
-      }
-    };
-    document.addEventListener("compositionstart", composing, true);
+    const detachInput = buffer.onComposition((active) => {
+      if (!active) return;
+      this.activityAt = Date.now();
+      if (this.controller) this.cancel();
+      this.schedule();
+    });
     return () => {
       detach();
-      document.removeEventListener("compositionstart", composing, true);
+      detachInput();
       this.chapter = "";
       this.skipped.clear();
       this.cancel();

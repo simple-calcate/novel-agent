@@ -116,6 +116,13 @@ const blank: Metrics = {
   line: 1,
   inComment: false,
 };
+// Tauri generates a fresh style nonce for each document. Pass it on to
+// CodeMirror's runtime sheet without weakening the WebView's style policy.
+function editorStyles() {
+  const nonce =
+    document.head.querySelector<HTMLStyleElement>("style[nonce]")?.nonce;
+  return nonce ? EditorView.cspNonce.of(nonce) : [];
+}
 interface Composition {
   start: EditorState;
   delta: ChangeSet;
@@ -137,6 +144,13 @@ export class WritingBuffer {
       this.written.delete(listener);
     };
   }
+  private compositionListeners = new Set<(active: boolean) => void>();
+  onComposition(listener: (active: boolean) => void) {
+    this.compositionListeners.add(listener);
+    return () => this.compositionListeners.delete(listener);
+  }
+  private detachContext?: () => void;
+  private finishFrame?: number;
   private metrics = blank;
   private composing?: Composition;
   private finishTimer?: ReturnType<typeof setTimeout>;
@@ -219,6 +233,30 @@ export class WritingBuffer {
         this.note("select", selected(update.state));
     }
   }
+  // Android Chromium can attach an EditContext to the editable element.
+  // Its IME events target that context and never bubble through the DOM.
+  // Capture the start state before CodeMirror applies any candidate text.
+  private bindInput(view: EditorView) {
+    const context = (
+      view.contentDOM as HTMLElement & { editContext?: EventTarget | null }
+    ).editContext;
+    if (!context) return;
+    const start = () => this.startComposition(view);
+    const end = () => this.endComposition();
+    const changed = () => {
+      // Some keyboards end a composition by deleting the last candidate.
+      if (this.composing && !this.composing.ending && !view.composing)
+        this.endComposition();
+    };
+    context.addEventListener("compositionstart", start, true);
+    context.addEventListener("compositionend", end);
+    context.addEventListener("textupdate", changed);
+    this.detachContext = () => {
+      context.removeEventListener("compositionstart", start, true);
+      context.removeEventListener("compositionend", end);
+      context.removeEventListener("textupdate", changed);
+    };
+  }
   private startComposition(view: EditorView) {
     this.finishComposition();
     this.composing = {
@@ -226,20 +264,32 @@ export class WritingBuffer {
       delta: ChangeSet.empty(view.state.doc.length),
       ending: false,
     };
+    this.compositionListeners.forEach((listener) => listener(true));
   }
   private endComposition() {
     if (!this.composing) return;
     this.composing.ending = true;
-    // WebKit may dispatch the final input after compositionend in the same event loop.
-    this.finishTimer = setTimeout(() => this.finishComposition(), 0);
+    // On older Android WebViews CodeMirror reconciles late DOM changes
+    // in the next frame. WebKit can send its last input in this same task.
+    const settled = () => {
+      this.finishTimer = setTimeout(() => this.finishComposition(), 0);
+    };
+    if (!this.detachContext && /\bAndroid\b/i.test(navigator.userAgent))
+      this.finishFrame = requestAnimationFrame(settled);
+    else settled();
   }
   finishComposition() {
     clearTimeout(this.finishTimer);
+    if (this.finishFrame !== undefined) {
+      cancelAnimationFrame(this.finishFrame);
+      this.finishFrame = undefined;
+    }
     if (this.composing && this.mounted) {
       const { start, delta } = this.composing;
       this.composing = undefined;
       if (!delta.empty)
         this.emit(start, this.mounted.state, delta, "composition");
+      this.compositionListeners.forEach((listener) => listener(false));
     }
   }
   finishView() {
@@ -292,6 +342,7 @@ export class WritingBuffer {
             doc: body,
             selection: { anchor },
             extensions: [
+              editorStyles(),
               history(),
               richClipboard,
               EditorView.clipboardOutputFilter.of(visibleSource),
@@ -393,7 +444,10 @@ export class WritingBuffer {
           });
     this.references.open(chapter, state.doc);
     if (this.mounted) this.mounted.setState(state);
-    else this.mounted = new EditorView({ state });
+    else {
+      this.mounted = new EditorView({ state });
+      this.bindInput(this.mounted);
+    }
     this.y = place?.top ?? 0;
     this.restoreScroll = !!place;
     this.reposition(this.mounted);
@@ -446,8 +500,22 @@ export class WritingBuffer {
   focus() {
     this.mounted?.focus();
   }
+  fitCaret() {
+    const view = this.mounted;
+    if (!view?.hasFocus || !view.state.selection.main.empty) return;
+    const height = view.scrollDOM.clientHeight;
+    if (!height) return;
+    view.dispatch({
+      effects: EditorView.scrollIntoView(view.state.selection.main.head, {
+        y: "nearest",
+        yMargin: Math.min(28, Math.floor(height / 6)),
+      }),
+    });
+  }
   destroy() {
     this.finishComposition();
+    this.detachContext?.();
+    this.detachContext = undefined;
     this.mounted?.destroy();
     this.mounted = undefined;
     this.history.clear();
@@ -761,6 +829,7 @@ export class WritingBuffer {
       parent,
       doc: lines.join("\n"),
       extensions: [
+        editorStyles(),
         EditorState.readOnly.of(true),
         EditorView.editable.of(false),
         keymap.of([{ key: "Mod-a", run: selectAll }]),

@@ -1,0 +1,7 @@
+{
+  "identifier": "android-navigation",
+  "description": "Handle system Back inside the writer and exit from the library",
+  "platforms": ["android"],
+  "windows": ["main"],
+  "permissions": ["core:app:allow-register-listener", "core:app:allow-remove-listener", "core:app:allow-exit"]
+}

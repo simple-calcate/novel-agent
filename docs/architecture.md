@@ -6,7 +6,7 @@
 
 [运行时](../crates/engine/src/lib.rs) 对外只读地暴露已装配计划。每次请求仍要查找绑定的处理函数、校验输入和当前版本。指纹覆盖清单、贡献内容和接口结构，用于比较两次装配。它无法证明实现代码的来源或可信性。
 
-采用进程内模块化架构，桌面端通过 Tauri IPC 调 Rust，不监听 TCP。可选的网页宿主只监听回环地址。正文输入由 CodeMirror 处理，React 订阅界面状态和统计量，Rust 处理增量编辑、事务、索引、回放与导出。相同的起始稿和有序操作可重复还原文稿。用户输入、时钟、磁盘和并发顺序仍在运行时产生。
+采用进程内模块化架构，Windows、Linux 和安卓通过 Tauri IPC 调 Rust，应用本身不启动 HTTP 服务。可选的网页宿主只监听回环地址。正文输入由 CodeMirror 处理，React 订阅界面状态和统计量，Rust 处理增量编辑、事务、索引、回放与导出。相同的起始稿和有序操作可重复还原文稿。用户输入、时钟、磁盘和并发顺序仍在运行时产生。
 
 ## 增加模块
 
@@ -81,7 +81,13 @@ curl -fsS -H 'Content-Type: application/json' -H 'x-yanzhou: 1' \
 | 助手 | assistant.tools、assistant.search |
 | 训练 | training.preview |
 
-网页宿主供本机开发与集成使用。同机程序可以调用它，请保持回环绑定。文件导出单独使用 `POST /api/v1/files/export`，请求包括 `id`、`revision`、`format`、`includeCards`，提取样本还可提供 `options`。`activities` 导出按段和工具整理的轨迹，`jsonl` 导出离线工具需要的原始事件。两者的 `includeCards` 同时控制随文思路和素材。格式支持 `txt`、`md`、`json`、`activities`、`jsonl` 和 `samples`。桌面端使用系统文件对话框。两条路径共用[同一份导出器](../crates/engine/src/output.rs)，在一次读取事务里核对版本并生成文件。
+网页宿主供本机开发与集成使用。同机程序可以调用它，请保持回环绑定。文件导出单独使用 `POST /api/v1/files/export`，请求包括 `id`、`revision`、`format`、`includeCards`，提取样本还可提供 `options`。`activities` 导出按段和工具整理的轨迹，`jsonl` 导出离线工具需要的原始事件。两者的 `includeCards` 同时控制随文思路和素材。格式支持 `txt`、`md`、`json`、`activities`、`jsonl` 和 `samples`。桌面端使用系统文件对话框。安卓通过[系统文件选择器](https://developer.android.com/training/data-storage/shared/documents-files)获取指定文件的写入许可，在私有目录生成完整的临时稿，再写入选定的内容 URI。三者共用[同一份导出器](../crates/engine/src/output.rs)，在一次读取事务里核对版本并生成文件。
+
+### 原生窗口和键盘
+
+[原生入口](../crates/desktop/src/lib.rs)只向主稿纸提供文稿和模型命令。桌面端额外注册悬浮伴侣，安卓端仅在应用内显示助手。[安卓窗口](../crates/desktop/android/MainActivity.kt)合并系统栏、刘海与软键盘占用的空间。横竖屏切换后，将光标所在行滚入可视区域。系统返回键按当前层级关闭菜单、对话、侧栏或回到书房。
+
+[编辑器](../web/src/editor/buffer.ts)同时适配普通输入事件和 Android WebView 的 EditContext。拼音组词期间暂停小结和自动核对，组词结束后合并为一次上屏操作。实时编辑器和通读界面都使用宿主注入的样式随机值加载 CodeMirror 样式。
 
 ## 从打开软件到一次提交
 

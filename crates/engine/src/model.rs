@@ -183,6 +183,7 @@ pub enum Gesture {
 #[serde(rename_all = "camelCase")]
 pub enum Transport {
     Desktop,
+    Android,
     Web,
 }
 record!(Client {

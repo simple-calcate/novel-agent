@@ -8,7 +8,7 @@ import {
 } from "react";
 import { type Studio, useStudio } from "../../host/studio";
 import { newId } from "../../host/queue";
-import { native, explain } from "../../host/bridge";
+import { desktop, explain } from "../../host/bridge";
 import {
   control,
   observe,
@@ -22,7 +22,7 @@ import type { Target } from "./agents/routing";
 
 import { teamTarget } from "./agents/routing";
 export async function floatPet(studio: Studio, enabled: boolean) {
-  if (!native || studio.get().changingFloat) return;
+  if (!desktop || studio.get().changingFloat) return;
   studio.update({ changingFloat: true });
   try {
     await control(enabled ? "enable" : "disable");
@@ -72,7 +72,7 @@ export function useDesktop(studio: Studio, chat: Chat) {
   const [ready, bump] = useState(0);
   const session = useMemo(() => newId(), [scope]);
   const handler = useRef<(action: DesktopAction) => void>(() => {});
-  const attached = native && floating;
+  const attached = desktop && floating;
   const rhythm = useSyncExternalStore(
     studio.rhythm.subscribe,
     studio.rhythm.get,
@@ -173,7 +173,7 @@ export function useDesktop(studio: Studio, chat: Chat) {
     };
   });
   useEffect(() => {
-    if (!native) return;
+    if (!desktop) return;
     return observe<DesktopAction>(
       "egret-action",
       (e) => handler.current(e),

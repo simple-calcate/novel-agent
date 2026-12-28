@@ -205,12 +205,16 @@ export function RhythmLayer({ studio }: Props) {
     });
     // IME candidates are not committed edits. Hold the pause timer until
     // the editor has emitted the single composed change, or it was cancelled.
-    const composing = () => rhythm.composing();
-    const composed = () => rhythm.composed();
+    const detachInput = buffer.onComposition((active) => {
+      if (active) rhythm.composing();
+      else rhythm.composed();
+    });
     const inSummary = (e: Event) =>
       e.target instanceof Element && !!e.target.closest(".pause-line");
     // A first tap on a faded tool should reveal it, not activate a control
     // that could not be seen. Mouse and keyboard navigation wake it earlier.
+    const paragraphKey = (e: Event) =>
+      e.target instanceof Element && !!e.target.closest(".next-paragraph");
     let revealed: Element | undefined;
     const press = (e: PointerEvent) => {
       revealed = undefined;
@@ -230,7 +234,8 @@ export function RhythmLayer({ studio }: Props) {
           e.target instanceof HTMLElement && e.target.blur();
         }
       }
-      wake();
+      // The soft keyboard's equivalent of Shift+Enter is still writing.
+      if (revealed || !paragraphKey(e)) wake();
     };
     const click = (e: MouseEvent) => {
       if (
@@ -245,7 +250,7 @@ export function RhythmLayer({ studio }: Props) {
       revealed = undefined;
     };
     const focusIn = (e: FocusEvent) => {
-      if (e.target !== doc && !inSummary(e)) wake();
+      if (e.target !== doc && !inSummary(e) && !paragraphKey(e)) wake();
     };
     const key = (e: KeyboardEvent) => {
       if (e.isComposing || e.keyCode === 229 || e.defaultPrevented) return;
@@ -289,8 +294,6 @@ export function RhythmLayer({ studio }: Props) {
       if (phase === "pause" && !edge) return;
       wake();
     };
-    doc.addEventListener("compositionstart", composing);
-    doc.addEventListener("compositionend", composed);
     window.addEventListener("pointermove", move, { passive: true });
     window.addEventListener("pointerdown", press, true);
     window.addEventListener("click", click, true);
@@ -301,8 +304,7 @@ export function RhythmLayer({ studio }: Props) {
     document.addEventListener("visibilitychange", wake);
     return () => {
       detach();
-      doc.removeEventListener("compositionstart", composing);
-      doc.removeEventListener("compositionend", composed);
+      detachInput();
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerdown", press, true);
       window.removeEventListener("click", click, true);

@@ -765,6 +765,13 @@ try {
   );
   assert.ok(await script("return !!document.querySelector('.fresh')"));
   assert.equal(
+    await script(
+      "return getComputedStyle(document.querySelector('.cm-scroller')).display",
+    ),
+    "flex",
+    "The native style policy must allow the CodeMirror base sheet",
+  );
+  assert.equal(
     await script("return document.querySelector('.chapter-path').offsetWidth"),
     0,
   );

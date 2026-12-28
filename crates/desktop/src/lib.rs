@@ -1,0 +1,228 @@
+#![forbid(unsafe_code)]
+#[cfg(desktop)]
+mod companion;
+mod destination;
+use serde_json::Value;
+use std::{
+    env,
+    path::PathBuf,
+    sync::{Arc, Mutex},
+};
+use tauri::{Manager, State, WebviewWindow};
+use yanzhou_engine::{Fault, Host, Result, output::ExportFile};
+
+struct Studio(Arc<Mutex<Host>>);
+
+fn editor(window: &WebviewWindow) -> Result<()> {
+    if window.label() == "main" {
+        Ok(())
+    } else {
+        Err(Fault::invalid("请回到稿纸进行这项操作。"))
+    }
+}
+
+#[tauri::command]
+async fn assistant_chat(
+    window: WebviewWindow,
+    request: yanzhou_assistant::Chat,
+) -> Result<yanzhou_assistant::Message> {
+    editor(&window)?;
+    yanzhou_assistant::chat(request)
+        .await
+        .map_err(Fault::invalid)
+}
+#[tauri::command]
+async fn assistant_stream(
+    window: WebviewWindow,
+    request: yanzhou_assistant::Chat,
+    chunks: tauri::ipc::Channel<String>,
+) -> Result<yanzhou_assistant::Message> {
+    editor(&window)?;
+    yanzhou_assistant::chat_stream(request, move |delta| {
+        chunks.send(delta).map_err(|_| "对话已关闭。")
+    })
+    .await
+    .map_err(Fault::invalid)
+}
+#[tauri::command]
+async fn assistant_portrait(
+    window: WebviewWindow,
+    request: yanzhou_assistant::Portrait,
+) -> Result<String> {
+    editor(&window)?;
+    yanzhou_assistant::portrait(request)
+        .await
+        .map_err(Fault::invalid)
+}
+#[tauri::command]
+fn assistant_cancel(window: WebviewWindow, id: String) -> Result<()> {
+    editor(&window)?;
+    yanzhou_assistant::cancel(&id);
+    Ok(())
+}
+
+#[tauri::command]
+async fn dispatch(
+    window: WebviewWindow,
+    state: State<'_, Studio>,
+    method: String,
+    params: Value,
+) -> Result<Value> {
+    editor(&window)?;
+    let shared = state.0.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut state = shared
+            .lock()
+            .map_err(|_| Fault::new("internal", "引擎已停止，请重新启动。"))?;
+        state.call(&method, params)
+    })
+    .await
+    .map_err(|_| Fault::new("internal", "无法完成本次请求。"))?
+}
+
+fn portal_url(raw: &str) -> Result<tauri::Url> {
+    let invalid = || Fault::invalid("请输入不含账号或密码的 HTTPS 地址。");
+    if raw.len() > 2048 || raw.chars().any(char::is_control) {
+        return Err(invalid());
+    }
+    let url = tauri::Url::parse(raw).map_err(|_| invalid())?;
+    if url.scheme() != "https"
+        || url.host().is_none()
+        || !url.username().is_empty()
+        || url.password().is_some()
+    {
+        return Err(invalid());
+    }
+    Ok(url)
+}
+
+// The author opens the portal in their own browser. It never enters the WebView.
+#[tauri::command]
+async fn open_portal(window: WebviewWindow, address: String) -> Result<()> {
+    editor(&window)?;
+    let url = portal_url(&address)?;
+    #[cfg(target_os = "android")]
+    {
+        use tauri_plugin_opener::OpenerExt;
+        window
+            .opener()
+            .open_url(url.as_str(), None::<String>)
+            .map_err(|_| Fault::new("io", "无法打开浏览器，请复制网址后手动进入作家后台。"))
+    }
+    #[cfg(desktop)]
+    tauri::async_runtime::spawn_blocking(move || open::that_detached(url.as_str()))
+        .await
+        .map_err(|_| Fault::new("io", "未能启动浏览器。"))?
+        .map_err(|_| Fault::new("io", "无法打开浏览器，请复制网址后手动进入作家后台。"))
+}
+
+#[tauri::command]
+async fn save_text(window: WebviewWindow, name: String, content: String) -> Result<bool> {
+    editor(&window)?;
+    let ext = ["txt", "json"]
+        .into_iter()
+        .find(|x| name.ends_with(&format!(".{x}")))
+        .ok_or_else(|| Fault::invalid("导出文件名无效。"))?;
+    let Some(target) = destination::choose(&window, name, ext).await? else {
+        return Ok(false);
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        target.write(|w| Ok(w.write_all(content.as_bytes())?))
+    })
+    .await
+    .map_err(|_| Fault::new("io", "文件写入失败。"))??;
+    Ok(true)
+}
+#[tauri::command]
+async fn save_export(
+    window: WebviewWindow,
+    state: State<'_, Studio>,
+    name: String,
+    request: ExportFile,
+) -> Result<bool> {
+    editor(&window)?;
+    let Some(target) = destination::choose(&window, name, request.extension()).await? else {
+        return Ok(false);
+    };
+    let shared = state.0.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut state = shared
+            .lock()
+            .map_err(|_| Fault::new("internal", "引擎已停止，请重新启动。"))?;
+        let engine = state.engine()?;
+        target.write(|writer| engine.write_export(request, writer))
+    })
+    .await
+    .map_err(|_| Fault::new("io", "作品导出失败。"))??;
+    Ok(true)
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let context = tauri::generate_context!();
+    // CodeMirror handles text drops itself. Windows' native file drop
+    // hook takes over WebView2's OLE target, although we never consume it.
+    #[cfg(target_os = "windows")]
+    let context = {
+        let mut context = context;
+        for window in &mut context.config_mut().app.windows {
+            window.drag_drop_enabled = false;
+        }
+        context
+    };
+    let builder = tauri::Builder::default();
+    #[cfg(desktop)]
+    let builder = builder.on_window_event(companion::cleanup);
+    #[cfg(target_os = "android")]
+    let builder = builder
+        .plugin(tauri_plugin_fs::init())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(
+            tauri_plugin_opener::Builder::new()
+                .open_js_links_on_click(false)
+                .build(),
+        );
+    builder
+        .setup(|app| {
+            let home = match env::var_os("YANZHOU_HOME") {
+                Some(path) => PathBuf::from(path),
+                None => app.path().app_data_dir()?,
+            };
+            app.manage(Studio(Arc::new(Mutex::new(Host::new(home)))));
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            #[cfg(desktop)]
+            companion::companion_control,
+            dispatch,
+            open_portal,
+            save_text,
+            save_export,
+            assistant_chat,
+            assistant_stream,
+            assistant_portrait,
+            assistant_cancel
+        ])
+        .run(context)
+        .expect("无法启动砚舟窗口");
+}
+
+#[cfg(test)]
+mod portal_tests {
+    use super::portal_url;
+    #[test]
+    fn portal_addresses_are_https_only_and_have_no_credentials() {
+        assert!(portal_url("https://write.qq.com/").is_ok());
+        assert!(portal_url("https://fanqienovel.com/writer/zone").is_ok());
+        for url in [
+            "http://example.org/",
+            "mailto:a@b",
+            "file:///home",
+            "https://a:b@example.org",
+            "https://example.org/\nmore",
+            "",
+        ] {
+            assert!(portal_url(url).is_err());
+        }
+    }
+}

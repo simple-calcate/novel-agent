@@ -8,11 +8,15 @@
 
 ## 开始写
 
-在本项目中启动已构建的 Linux x86_64 桌面版。
+打包后的文件都在 `target/release/`，同名的 `.sha256` 可用于核对传输是否完整。
 
-```sh
-./target/release/yanzhou
-```
+| 设备 | 打开方式 | 预览 |
+| --- | --- | --- |
+| [Windows x64](docs/windows.md) | 运行 `yanzhou-windows-x64-setup.exe`，或完整解压 `yanzhou-windows-x64.zip` 后打开 `yanzhou.exe` | [停笔后的稿纸](docs/images/windows.png) |
+| [安卓 ARM64 / x86_64](docs/android.md) | 将 `yanzhou-android.apk` 传到手机并安装 | [手机上的停笔小结](docs/images/android-pause.png) |
+| [Linux x86_64](docs/linux.md) | 解压 `yanzhou-linux-x86_64.tar.gz` 后运行 `./yanzhou`。本项目内可直接运行 `./target/release/yanzhou` | [动笔和停笔实录](docs/images/rhythm.mp4) |
+
+Windows 预览版未做发行签名，安装向导会在缺少 WebView2 时引导联网安装。安卓使用本地预览签名。换设备时可通过「导出 → JSON 作品备份」和「导入文稿」另存原稿、思路与素材。两端不会自动同步。
 
 新书房默认打开[「镜湖」](docs/images/opening.png)。**按 Enter 或点「写正文」**，有近作时回到上次的章和光标，没有作品时打开空白稿纸。直接输入，书名和章名可以以后再改。没落笔就离开，不会留下空书。
 
@@ -33,6 +37,8 @@
 2. 写「先别让她拆信」。按 **Enter** 可以继续想，写「@林芷：在外地修钟，听得出秒针漏走的那一拍」。
 3. 按 **Shift + Enter** 写下一段正文。若当前思路还是空的，原地切回正文。段中按回车可拆开原句，后半句保留原来类型。
 4. 想一口气写正文，在「设置 → 写作偏好 → 回车换段」选「接着写」。用 **Ctrl + J** 在本段下补思路，点底栏「正文／思路」或按 **Ctrl + /** 转换现有段落。
+
+手机上，点键盘上方的「续正文」相当于 Shift + Enter。切到「接着写」后，同一位置会变成「写思路」。
 
 在「设置 → 快捷键」点要修改的键位，直接按新组合。退格清除，Esc 取消，冲突时会提示正在使用它的功能。
 
@@ -108,7 +114,9 @@
 
 ## 数据位置
 
-桌面版 Linux 默认位于 `$XDG_DATA_HOME/studio.yanzhou.writer`，未设置时为 `~/.local/share/studio.yanzhou.writer`。网页开发版默认使用项目内的 `.local/web`，与桌面版分开。启动前可用 `YANZHOU_HOME` 指定书房目录。数据库名为 `studio.sqlite3`。完整备份书房时先退出所有使用它的进程，再复制整个目录。
+Linux 默认使用 `$XDG_DATA_HOME/studio.yanzhou.writer`，未设置时为 `~/.local/share/studio.yanzhou.writer`。Windows 使用 `%APPDATA%\studio.yanzhou.writer`。网页开发版默认使用项目内的 `.local/web`。以上环境可在启动前用 `YANZHOU_HOME` 指定书房目录。数据库名为 `studio.sqlite3`。完整备份书房时先退出所有使用它的进程，再复制整个目录。
+
+安卓书房保存在应用私有目录。卸载、清除应用数据或换机前，请[先导出再读回核对](docs/android.md#从手机带到电脑)。作品备份不含创作轨迹、跟进事项、发布进度、成长记录和本机偏好。
 
 编辑过程中，WebView 或浏览器会在本机暂存待确认的操作，确认后清除。若出现保存冲突，请先导出当前章草稿和未同步操作。不要同时在多个窗口修改同一部作品。
 
@@ -129,6 +137,8 @@ npm run desktop
 | `npm run build && npm run serve` | 本机网页，默认 http://127.0.0.1:4318 |
 | `npm run package` | 构建桌面可执行文件，资源嵌入二进制 |
 | `npm run package:linux` | 打包本机架构的桌面程序、离线工具、扩展示例与[简明用法](docs/linux.md)，输出到 `target/release/` |
+| `npm run package:windows` | 生成 Windows x64 简体中文安装程序、解压版和校验文件。加 `-- --zip-only` 只打解压版 |
+| `npm run package:android` | 初始化 Android 工程并生成[本地签名的通用 APK](docs/android.md#从源码打包) |
 | `cargo build --release --locked -p yanzhou-engine --bin yz-data` | 构建离线数据工具 |
 | `npm run check` | 检查接口生成结果、类型、构建、格式、单元测试、Rust 工作区测试和 Clippy |
 | `npx playwright install chromium` 然后 `npm run test:e2e` | 在隔离临时书房中测试真实操作 |
@@ -137,6 +147,8 @@ npm run desktop
 | `YANZHOU_TEST_IDLE=1 npm run test:native` | 另用原生时钟实测 30 秒停笔，检查建议、焦点和原稿，可同时开启上面的两个选项 |
 | `npm run bench:ui -- 5000` | 用 Chromium 与临时书房测试 5,000 章的启动、目录和连续输入，读回保存结果 |
 
+Windows 上打包需安装 [Tauri 的 Windows 构建依赖](https://v2.tauri.app/start/prerequisites/)、MSVC x64 Rust 目标和 PowerShell。也可在 Linux 上交叉打包，需 `x86_64-pc-windows-gnu` Rust 目标、MinGW-w64、7-Zip 和带插件的 NSIS。首次安装程序构建会获取打包依赖，详见 [Tauri 的 Windows 安装程序说明](https://v2.tauri.app/distribute/windows-installer/)。
+
 ## 继续开发
 
 - [模块、接口和整套界面替换](docs/architecture.md)
@@ -144,4 +156,4 @@ npm run desktop
 - [界面插画、字体与生成提示词](docs/artwork.md)
 - [可直接试用的 JSON 扩展](examples/extensions/foreshadow.json) 与 [可运行的 Rust 模块](crates/engine/examples/reading_time.rs)
 
-界面截图来自临时书房，使用演示稿件、字数和本机模拟模型。软件没有训练或捆绑大语言模型。桌面构建在本机 Linux 环境验证，其他平台尚未验证。
+界面截图来自临时书房，使用演示稿件、字数和本机模拟模型。软件没有训练或捆绑大语言模型。Linux 在 X11 和 Wayland 下验证。Windows x64 在隔离的 Wine 环境中使用 WebView2 和测试专用的软件渲染参数验证。安卓在采用 4 KB 和 16 KB 内存页的 Android 16 x86_64 模拟器上验证。仍需在原生 Windows、首次安装 WebView2 的环境和 ARM64 手机复测。
