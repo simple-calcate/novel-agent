@@ -8,12 +8,7 @@ pub const MAX_BODY: usize = 16 * 1024 * 1024;
 pub const MAX_CHAPTERS: usize = 10000;
 pub type Buffers = BTreeMap<String, Rope>;
 
-pub fn valid_id(id: &str) -> bool {
-    (1..=80).contains(&id.len())
-        && id
-            .bytes()
-            .all(|c| c.is_ascii_alphanumeric() || b"_-.".contains(&c))
-}
+pub use keel_runtime::valid_id;
 pub fn check(value: bool, message: &str) -> Result<()> {
     if !value {
         return Err(Fault::invalid(message));

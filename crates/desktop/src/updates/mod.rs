@@ -253,7 +253,7 @@ pub(crate) async fn update_install(
     editor(&window)?;
     let _task = tasks.start()?;
     let cache = Cache::for_window(&window)?;
-    let host = state.0.clone();
+    let host = state.shared(&window).await?;
     #[cfg(target_os = "android")]
     let handle = window.app_handle().clone();
     let status = tauri::async_runtime::spawn_blocking(move || {

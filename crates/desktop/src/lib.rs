@@ -9,12 +9,41 @@ use serde_json::Value;
 use std::{
     env,
     path::PathBuf,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, OnceLock},
 };
 use tauri::{Manager, State, WebviewWindow};
-use yanzhou_engine::{Fault, Host, Result, output::ExportFile};
+use yanzhou_engine::{Fault, Host, Input, Result, output::ExportFile};
 
-struct Studio(Arc<Mutex<Host>>);
+// A WebView can send its first command before Builder::setup has finished.
+// Register the slot before creating any window, then open SQLite on a worker.
+// All concurrent first calls share exactly one host, even if a view closes.
+#[derive(Default)]
+struct Studio(OnceLock<Arc<Mutex<Host>>>);
+
+impl Studio {
+    fn open(&self, home: PathBuf) -> Arc<Mutex<Host>> {
+        self.0
+            .get_or_init(|| Arc::new(Mutex::new(Host::new(home))))
+            .clone()
+    }
+
+    async fn shared(&self, window: &WebviewWindow) -> Result<Arc<Mutex<Host>>> {
+        if let Some(host) = self.0.get() {
+            return Ok(host.clone());
+        }
+        let home = match env::var_os("YANZHOU_HOME") {
+            Some(path) => PathBuf::from(path),
+            None => window
+                .path()
+                .app_data_dir()
+                .map_err(|e| Fault::new("io", format!("无法确定本地书房目录（{e}）。")))?,
+        };
+        let app = window.app_handle().clone();
+        tauri::async_runtime::spawn_blocking(move || app.state::<Studio>().open(home))
+            .await
+            .map_err(|_| Fault::new("internal", "无法启动写作引擎。"))
+    }
+}
 
 fn editor(window: &WebviewWindow) -> Result<()> {
     if window.label() == "main" {
@@ -90,14 +119,15 @@ async fn dispatch(
     state: State<'_, Studio>,
     method: String,
     params: Value,
-) -> Result<Value> {
+) -> Result<tauri::ipc::Response> {
     editor(&window)?;
-    let shared = state.0.clone();
+    let shared = state.shared(&window).await?;
     tauri::async_runtime::spawn_blocking(move || {
-        let mut state = shared
-            .lock()
-            .map_err(|_| Fault::new("internal", "引擎已停止，请重新启动。"))?;
-        state.call(&method, params)
+        let mut reply = Vec::with_capacity(256);
+        Host::dispatch(&shared, &method, Input::Value(params), &mut reply)?;
+        let json = String::from_utf8(reply)
+            .map_err(|_| Fault::new("format", "接口返回了无效的文本编码。"))?;
+        Ok(tauri::ipc::Response::new(json))
     })
     .await
     .map_err(|_| Fault::new("internal", "无法完成本次请求。"))?
@@ -167,7 +197,7 @@ async fn save_export(
     let Some(target) = destination::choose(&window, name, request.extension()).await? else {
         return Ok(false);
     };
-    let shared = state.0.clone();
+    let shared = state.shared(&window).await?;
     tauri::async_runtime::spawn_blocking(move || {
         let mut state = shared
             .lock()
@@ -202,7 +232,9 @@ pub fn run() {
         }
         context
     };
-    let builder = tauri::Builder::default();
+    let builder = tauri::Builder::default()
+        .manage(Studio::default())
+        .manage(updates::Tasks::default());
     #[cfg(desktop)]
     let builder = builder.on_window_event(companion::cleanup);
     #[cfg(target_os = "android")]
@@ -217,15 +249,9 @@ pub fn run() {
                 .build(),
         );
     builder
-        .setup(|app| {
+        .setup(|_| {
             #[cfg(target_os = "windows")]
             updates::cleanup_windows();
-            let home = match env::var_os("YANZHOU_HOME") {
-                Some(path) => PathBuf::from(path),
-                None => app.path().app_data_dir()?,
-            };
-            app.manage(Studio(Arc::new(Mutex::new(Host::new(home)))));
-            app.manage(updates::Tasks::default());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -251,6 +277,35 @@ pub fn run() {
         ])
         .run(context)
         .expect("无法启动砚舟窗口");
+}
+
+#[cfg(test)]
+mod startup_tests {
+    use super::*;
+    use std::{sync::Barrier, thread};
+
+    #[test]
+    fn concurrent_first_calls_share_one_workspace() {
+        let dir = tempfile::tempdir().unwrap();
+        let slot = Studio::default();
+        let ready = Barrier::new(8);
+        let hosts = thread::scope(|scope| {
+            (0..8)
+                .map(|_| {
+                    scope.spawn(|| {
+                        ready.wait();
+                        slot.open(dir.path().to_path_buf())
+                    })
+                })
+                .collect::<Vec<_>>()
+                .into_iter()
+                .map(|t| t.join().unwrap())
+                .collect::<Vec<_>>()
+        });
+        assert!(hosts.iter().all(|h| Arc::ptr_eq(h, &hosts[0])));
+        assert!(hosts[0].lock().unwrap().engine().is_ok());
+        assert!(dir.path().join("studio.sqlite3").is_file());
+    }
 }
 
 #[cfg(test)]

@@ -422,6 +422,18 @@ textarea.field {
   border-radius: 9px;
   gap: 10px;
 }
+.extension-refresh {
+  flex-wrap: wrap;
+  gap: 6px 16px;
+}
+.extension-refresh [role="alert"],
+.module-choice [role="alert"] {
+  color: var(--red);
+  overflow-wrap: anywhere;
+}
+.extension-refresh .link {
+  min-height: 36px;
+}
 .module-list {
   border-top: 1px solid var(--line);
 }
@@ -434,6 +446,10 @@ textarea.field {
   display: flex;
   align-items: center;
   gap: 13px;
+}
+.module-list summary b {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .module-list summary span,
 .module-list small {
@@ -452,6 +468,28 @@ textarea.field {
   line-height: 1.9;
   color: var(--muted);
   overflow-wrap: anywhere;
+}
+.module-choice {
+  border-bottom: 1px solid var(--line);
+  padding-block: 2px 10px;
+  margin-bottom: 9px;
+}
+.module-choice .chips {
+  margin-bottom: 7px;
+}
+.module-choice .chips button {
+  min-height: 36px;
+  max-width: 100%;
+}
+.module-choice [role="status"] {
+  color: var(--green);
+}
+@media (pointer: coarse) {
+  .module-choice .chips button,
+  .module-list summary,
+  .extension-refresh .link {
+    min-height: 46px;
+  }
 }
 .search-dialog {
   width: min(590px, calc(100vw - 30px));

@@ -7,6 +7,8 @@ export interface ModuleReport {
   api: number;
   requires: Record<string, string>;
   capabilities: string[];
+  variant?: string;
+  variants?: string[];
   methods: string[];
   micros: number;
 }
@@ -24,9 +26,14 @@ export interface Plan {
 export interface Boot {
   workspace: string;
   plan: Plan;
+  builtinOnly?: boolean;
 }
+export type ModuleChoice = { module: string; variant: string | null };
 export interface Contracts extends Methods {
   "system.boot": [Record<string, never>, Boot];
+  "system.recover": [Record<string, never>, Boot];
+  "system.reload": [Record<string, never>, Boot];
+  "system.select": [ModuleChoice & { fingerprint: string }, Boot];
   "system.schema": [
     Record<string, never>,
     { api: number; methods: Record<string, unknown> },

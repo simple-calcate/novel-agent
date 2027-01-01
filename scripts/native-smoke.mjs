@@ -831,6 +831,27 @@ async function modelSmoke() {
     await click(".ai-draft .primary");
     await bySelector(".draft-result");
     const original = await text();
+    if (process.env.YANZHOU_TEST_FLOAT !== "1") {
+      // A proposal already has its own adoption controls. Only a separate
+      // reply offers "使用这段文字". floatingSmoke already asked for one.
+      assert.equal(
+        await script(
+          'return document.querySelectorAll(".answer-actions").length',
+        ),
+        0,
+      );
+      await fill(".ask textarea", "只聊聊，船夫为什么摘下船头的灯？");
+      await settled(".ask-send");
+      await click(".ask-send");
+      await bySelector(".answer-actions summary");
+      assert.match(
+        await script(
+          'return document.querySelector(".answer-actions").closest(".ai-answer").innerText',
+        ),
+        /船夫其实已经到了/,
+      );
+      assert.equal(await text(), original);
+    }
     await click(".answer-actions summary");
     await click(".answer-actions .chips button:first-child");
     await bySelector(".ai-answer .ai-draft textarea");
@@ -972,6 +993,60 @@ async function idleSmoke(requests) {
       " ms, saved content, privacy and focus passed.",
   );
 }
+async function moduleSmoke(source) {
+  const dir = join(base, "home", "extensions");
+  const file = join(dir, "clue.json");
+  await mkdir(dir, { recursive: true });
+  await writeFile(file, await readFile("examples/extensions/foreshadow.json"));
+  await click('button[aria-label="更多写作选项"]');
+  await bySelector('[role="menuitem"]');
+  await script(`Array.from(document.querySelectorAll('[role="menuitem"]'))
+    .find(x=>x.textContent.trim()==="设置").click()`);
+  await settled('button[data-section="system"]');
+  await click('button[data-section="system"]');
+  const reload = ".extension-refresh button";
+  const hasExtension = () =>
+    script(
+      'return document.querySelector(".module-list").textContent.includes("伏笔与回收")',
+    );
+  await settled(reload);
+  assert.equal(await hasExtension(), false);
+  await click(reload);
+  await until(hasExtension);
+  await script(
+    `document.querySelector('[data-variant="scan"]').closest('details').querySelector('summary').click()`,
+  );
+  for (const variant of ["scan", ""]) {
+    const selector = `button[data-variant="${variant}"]`;
+    await settled(selector);
+    await click(selector);
+    await bySelector(selector + '[aria-pressed="true"]');
+    assert.deepEqual(
+      JSON.parse(await readFile(join(base, "home", "modules.json"), "utf8")),
+      variant ? { search: variant } : {},
+    );
+  }
+  await writeFile(file, "{}");
+  await settled(reload);
+  await click(reload);
+  await bySelector('.extension-refresh [role="alert"]');
+  assert.equal(await hasExtension(), true);
+  await rm(file);
+  await settled(reload);
+  await click(reload);
+  await until(async () => !(await hasExtension()));
+  await bySelector('.extension-refresh [role="status"]');
+  await snap("native-modules");
+  await click('.settings-dialog button[aria-label="关闭"]');
+  await until(() =>
+    script('return document.activeElement.matches(".cm-content")'),
+  );
+  assert.equal(await text(), source);
+  console.log(
+    "Native module activation, rollback, removal and active editor passed.",
+  );
+}
+
 async function text() {
   return script(
     'return document.querySelector(".cm-content").innerText.trim()',
@@ -1038,6 +1113,7 @@ try {
   const source = await text();
   assert.ok(!source.includes("//"));
   await snap("native-writer");
+  await moduleSmoke(source);
   const alt = (k) => key(k, false, true);
   await alt("m");
   await until(() =>

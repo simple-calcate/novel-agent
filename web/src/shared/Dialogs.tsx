@@ -18,24 +18,67 @@ import {
   SlidersHorizontal,
   Keyboard,
   Lightbulb,
+  RefreshCw,
   Trash2,
 } from "lucide-react";
 import { type Props, useStudio } from "../host/studio";
-import { call, native, android, saveText, touchInput } from "../host/bridge";
+import {
+  type ModuleChoice,
+  call,
+  explain,
+  native,
+  android,
+  saveText,
+  touchInput,
+} from "../host/bridge";
 import { SearchDialog } from "./SearchDialog";
 import { Dialog, Footer, IconButton, SwitchControl } from "./ui";
 import { BookForm, CardForm, ExportForm, TitleForm } from "./Forms";
 import { ReplayDialog } from "./Notebook";
 import "./dialogs.css";
 
+function implementationName(id: string, variant: string | null) {
+  if (id === "search") {
+    if (variant === "scan") return "逐章扫描";
+    if (!variant) return "自适应";
+  }
+  return variant ?? "默认";
+}
+
 function SystemPanel({ studio }: Props) {
   const { plan } = studio.boot;
+  const { busy } = useStudio(studio);
+  const [note, setNote] = useState<{
+    message: string;
+    error?: boolean;
+    module?: string;
+  }>();
+  const reload = (choice?: ModuleChoice) =>
+    studio.guard(async () => {
+      const module = choice?.module;
+      setNote({ module, message: choice ? "正在切换…" : "正在检查本地扩展…" });
+      try {
+        const changed = await studio.reloadExtensions(choice);
+        setNote({
+          module,
+          message: choice
+            ? "已切换，下次启动时仍会使用。"
+            : changed
+              ? "已应用最新扩展"
+              : "扩展已是最新",
+        });
+      } catch (error) {
+        setNote({ module, error: true, message: explain(error) });
+      }
+    });
   const methods = plan.modules.flatMap((m) => m.methods);
   return (
     <>
       <div className="plan-summary">
         <span className="dot" />
-        <strong>启动检查通过</strong>
+        <strong>
+          {studio.boot.builtinOnly ? "仅使用内置模块" : "启动检查通过"}
+        </strong>
         <span className="spacer" />
         {plan.modules.length} 个模块 · {methods.length} 个接口
       </div>
@@ -47,19 +90,80 @@ function SystemPanel({ studio }: Props) {
           {(plan.micros / 1000).toFixed(2)} ms。
         </span>
       </p>
+      <div className="setting-row extension-refresh">
+        <p
+          className="tip"
+          role={note?.error && !note.module ? "alert" : "status"}
+        >
+          {note && !note.module
+            ? note.message
+            : "展开模块可查看详情或切换实现。"}
+        </p>
+        <button className="link" onClick={() => void reload()} disabled={busy}>
+          <RefreshCw size={14} />
+          重新加载扩展
+        </button>
+      </div>
       <div className="module-list">
         {plan.modules.map((m, i) => (
-          <details key={m.id}>
+          <details
+            key={m.id}
+            onToggle={(event) => {
+              const details = event.currentTarget;
+              if (details.open && m.variants?.length)
+                details.scrollIntoView({ block: "nearest" });
+            }}
+          >
             <summary>
               <span>{String(i + 1).padStart(2, "0")}</span>
-              <b>{m.name}</b>
+              <b>
+                {m.name}
+                {m.variant && " · " + implementationName(m.id, m.variant)}
+              </b>
               <small>v{m.version}</small>
               <span className="spacer" />
               <Check size={15} />
               <ChevronRight size={13} />
             </summary>
             <div>
-              <p>标识　{m.id}</p>
+              {m.variants?.length ? (
+                <section className="module-choice">
+                  <div
+                    className="chips"
+                    role="group"
+                    aria-label={m.name + "实现"}
+                  >
+                    {[null, ...m.variants].map((variant) => {
+                      const active = (m.variant ?? null) === variant;
+                      return (
+                        <button
+                          key={variant ?? ""}
+                          data-variant={variant ?? ""}
+                          aria-pressed={active}
+                          disabled={busy}
+                          onClick={() => {
+                            if (!active) void reload({ module: m.id, variant });
+                          }}
+                        >
+                          {implementationName(m.id, variant)}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {m.id === "search" && (
+                    <p>
+                      自适应会先筛选长篇中的候选章节。逐章扫描省去这份临时列表。书房和小鹭共用此设置。
+                    </p>
+                  )}
+                  {note?.module === m.id && (
+                    <p role={note.error ? "alert" : "status"}>{note.message}</p>
+                  )}
+                </section>
+              ) : null}
+              <p>
+                标识　{m.id}
+                {m.variant ? " / " + m.variant : ""}
+              </p>
               <p>依赖　{Object.keys(m.requires).join("、") || "无"}</p>
               <p>能力　{m.capabilities.join(" · ") || "无"}</p>
               <p>接口　{m.methods.join(" · ") || "无"}</p>

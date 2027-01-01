@@ -2,13 +2,13 @@
 #![forbid(unsafe_code)]
 use axum::{
     Json, Router,
-    body::Body,
+    body::{Body, Bytes},
     extract::{DefaultBodyLimit, Path, State},
     http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
     routing::{get, post},
 };
-use serde_json::{Value, json};
+use serde_json::json;
 use std::{
     env,
     io::{BufWriter, Seek},
@@ -16,7 +16,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 use tower_http::{services::ServeDir, set_header::SetResponseHeaderLayer};
-use yanzhou_engine::{Fault, Host, output::ExportFile};
+use yanzhou_engine::{Fault, Host, Input, output::ExportFile};
 
 type Shared = Arc<Mutex<Host>>;
 fn accepted(headers: &HeaderMap) -> bool {
@@ -133,27 +133,39 @@ async fn dispatch(
     State(shared): State<Shared>,
     Path(method): Path<String>,
     headers: HeaderMap,
-    Json(params): Json<Value>,
+    params: Bytes,
 ) -> Response {
     if !accepted(&headers) {
         return StatusCode::FORBIDDEN.into_response();
     }
-    let result = tokio::task::spawn_blocking(move || {
-        let mut state = shared
-            .lock()
-            .map_err(|_| Fault::new("internal", "引擎已停止，请重启。"))?;
-        state.call(&method, params)
+    if !headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| {
+            let mime = v.split(';').next().unwrap_or_default().trim();
+            mime.eq_ignore_ascii_case("application/json")
+                || (mime.starts_with("application/") && mime.ends_with("+json"))
+        })
+    {
+        return StatusCode::UNSUPPORTED_MEDIA_TYPE.into_response();
+    }
+    let result = tokio::task::spawn_blocking(move || -> yanzhou_engine::Result<_> {
+        let mut reply = Vec::with_capacity(256);
+        reply.extend_from_slice(br#"{"result":"#);
+        Host::dispatch(&shared, &method, Input::Bytes(&params), &mut reply)?;
+        reply.push(b'}');
+        Ok(reply)
     })
     .await;
     match result {
-        Ok(Ok(data)) => Json(json!({"result":data})).into_response(),
+        Ok(Ok(data)) => ([(header::CONTENT_TYPE, "application/json")], data).into_response(),
         Ok(Err(error)) => failure(error),
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
 }
 fn failure(error: Fault) -> Response {
     let status = match error.code {
-        "conflict" => StatusCode::CONFLICT,
+        "conflict" | "stale" => StatusCode::CONFLICT,
         "missing" | "method" => StatusCode::NOT_FOUND,
         "format" | "invalid" => StatusCode::BAD_REQUEST,
         _ => StatusCode::INTERNAL_SERVER_ERROR,
@@ -219,13 +231,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             if let Some(dir) = args.next() {
                 registry.load(&PathBuf::from(dir))?;
             }
-            println!(
-                "{}",
-                serde_json::to_string_pretty(registry.compile()?.report())?
-            );
+            let plan = match args.next() {
+                Some(path) => registry.compile_profile(&PathBuf::from(path))?,
+                None => registry.compile()?,
+            };
+            println!("{}", serde_json::to_string_pretty(plan.report())?);
             return Ok(());
         }
-        Some(_) => return Err("可选命令为 check [扩展目录] 或 schema".into()),
+        Some(_) => return Err("可选命令为 check [扩展目录 [模块配置]] 或 schema".into()),
         None => {}
     }
     let port: u16 = env::var("YANZHOU_PORT").unwrap_or("4318".into()).parse()?;

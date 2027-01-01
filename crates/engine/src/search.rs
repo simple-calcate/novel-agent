@@ -74,7 +74,7 @@ impl Needle {
     /// Look up the first page in order, so common queries can stop early.
     /// If the query is sparse, one sequential scan for candidate IDs avoids
     /// thousands of random reads. Only the directory determines hit order.
-    fn visit<'a>(
+    fn visit<'a, const PREFILTER: bool>(
         &self,
         db: &Connection,
         book: &str,
@@ -88,7 +88,7 @@ impl Needle {
         let mut saw_miss = false;
         let count = chapters.len();
         for (i, chapter) in chapters.enumerate() {
-            if i == LIBRARY_LIMIT && saw_miss && count > 2 * LIBRARY_LIMIT {
+            if PREFILTER && i == LIBRARY_LIMIT && saw_miss && count > 2 * LIBRARY_LIMIT {
                 let sql = if self.fold_ascii {
                     "SELECT chapter FROM bodies WHERE project=?1 AND instr(lower(body),?2)>0"
                 } else {
@@ -133,7 +133,7 @@ impl Needle {
     }
 }
 
-pub fn library(db: &Connection, query: Search) -> Result<Vec<Hit>> {
+pub fn library<const PREFILTER: bool>(db: &Connection, query: Search) -> Result<Vec<Hit>> {
     let q = Needle::new(&query.query, 160, "请输入 1 至 160 字的搜索词。")?;
     let mut result = Vec::new();
     for book in store::list(db)?
@@ -168,7 +168,7 @@ pub fn library(db: &Connection, query: Search) -> Result<Vec<Hit>> {
                 }
             }
         }
-        q.visit(db, &doc.id, doc.chapters.iter(), |chapter, body| {
+        q.visit::<PREFILTER>(db, &doc.id, doc.chapters.iter(), |chapter, body| {
             let excerpt = body.map(|m| m.excerpt(16, 75));
             if excerpt.is_some() || q.find(&chapter.title).is_some() {
                 result.push(Hit {
@@ -192,7 +192,10 @@ pub fn library(db: &Connection, query: Search) -> Result<Vec<Hit>> {
     Ok(result)
 }
 
-pub fn passages(db: &Connection, req: AssistantSearch) -> Result<Vec<Passage>> {
+pub fn passages<const PREFILTER: bool>(
+    db: &Connection,
+    req: AssistantSearch,
+) -> Result<Vec<Passage>> {
     let q = Needle::new(&req.query, 100, "请提供 1 至 100 字的关键词。")?;
     let p = store::version(db, &req.id, req.revision)?;
     let chapters = &p.doc.chapters;
@@ -210,7 +213,7 @@ pub fn passages(db: &Connection, req: AssistantSearch) -> Result<Vec<Passage>> {
         chapters.as_slice()
     };
     let mut result = Vec::new();
-    q.visit(db, &req.id, chapters.iter(), |chapter, body| {
+    q.visit::<PREFILTER>(db, &req.id, chapters.iter(), |chapter, body| {
         let Some(found) = body else {
             return ControlFlow::Continue(());
         };
@@ -230,7 +233,7 @@ pub fn passages(db: &Connection, req: AssistantSearch) -> Result<Vec<Passage>> {
         ControlFlow::Continue(())
     })?;
     if bookends && !result.is_empty() {
-        q.visit(db, &req.id, chapters.iter().rev(), |chapter, body| {
+        q.visit::<PREFILTER>(db, &req.id, chapters.iter().rev(), |chapter, body| {
             let Some(found) = body else {
                 return ControlFlow::Continue(());
             };

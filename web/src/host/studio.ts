@@ -35,6 +35,7 @@ import type {
 } from "./protocol";
 import {
   type Boot,
+  type ModuleChoice,
   type FileFormat,
   call,
   explain,
@@ -253,6 +254,86 @@ export class Studio {
       activeCategory: "",
     };
     this.applyPrefs();
+  }
+  private installExtensions({ workspace, plan, builtinOnly }: Boot) {
+    const before = this.boot.plan;
+    const changed =
+      before.fingerprint !== plan.fingerprint ||
+      !!this.boot.builtinOnly !== !!builtinOnly;
+    if (workspace !== this.boot.workspace || plan.api !== before.api)
+      throw Error("书房或接口版本已变化，请重新打开软件。");
+    const updated = new Set(plan.modules.flatMap((m) => m.methods));
+    if (
+      updated.size !== this.methods.size ||
+      !Array.from(this.methods).every((m) => updated.has(m))
+    )
+      throw Error("接口已变化，请重新打开软件。");
+    this.boot.plan = plan;
+    this.boot.builtinOnly = builtinOnly;
+    const { project, activeCategory } = this.state;
+    if (project && this.editor)
+      this.editor.references.configure(
+        project.doc.cards,
+        project.doc.chapters,
+        plan.contributions.snippets,
+        this.editor.view,
+      );
+    this.update({
+      activeCategory: plan.contributions.cards.some(
+        (g) => g.id === activeCategory,
+      )
+        ? activeCategory
+        : "",
+    });
+    return changed;
+  }
+  // Serialize local changes and invalidations. A slow boot response from a
+  // sibling tab must never replace a newer plan in this editor.
+  private planChanges: Promise<unknown> = Promise.resolve();
+  private queuePlanChange<T>(action: () => Promise<T>) {
+    const next = this.planChanges.then(action);
+    this.planChanges = next.catch(() => {});
+    return next;
+  }
+  private planChannel?: BroadcastChannel;
+  watchExtensions() {
+    if (typeof BroadcastChannel === "undefined") return;
+    let channel: BroadcastChannel;
+    try {
+      channel = new BroadcastChannel("yanzhou:modules:" + this.boot.workspace);
+    } catch {
+      // Some embedded views disable cross-window storage. Local switching
+      // and explicit refresh still work in that environment.
+      return;
+    }
+    this.planChannel = channel;
+    channel.onmessage = () => {
+      // Only ask our own host for data, never install a broadcast payload.
+      void this.queuePlanChange(async () => {
+        const latest = await call("system.boot", {});
+        if (
+          latest.plan.fingerprint !== this.boot.plan.fingerprint ||
+          !!latest.builtinOnly !== !!this.boot.builtinOnly
+        )
+          this.installExtensions(latest);
+      }).catch((e) => this.toast(explain(e), true));
+    };
+    return () => {
+      channel.close();
+      this.planChannel = undefined;
+    };
+  }
+  reloadExtensions(choice?: ModuleChoice) {
+    const fingerprint = this.boot.plan.fingerprint;
+    return this.queuePlanChange(async () => {
+      await this.flush();
+      const boot = choice
+        ? await call("system.select", { ...choice, fingerprint })
+        : await call("system.reload", {});
+      const changed = this.installExtensions(boot);
+      if (changed) this.planChannel?.postMessage("refresh");
+      return changed;
+    });
   }
   async initDrafts() {
     await reserveDraft(this.key);

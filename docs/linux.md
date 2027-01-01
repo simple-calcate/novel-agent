@@ -63,7 +63,7 @@ Beta 1 需要手动升级一次。「设置 → 关于」提供自动检查和�
 
 ## 保存和导出
 
-书房位于 `$XDG_DATA_HOME/studio.yanzhou.writer`，未设置时为 `~/.local/share/studio.yanzhou.writer`。可用 `YANZHOU_HOME` 另选目录。把 `examples/foreshadow.json` 放进书房下的 `extensions` 目录，重启就能用 `+伏笔提纲` 调用示例扩展。
+书房位于 `$XDG_DATA_HOME/studio.yanzhou.writer`，未设置时为 `~/.local/share/studio.yanzhou.writer`。可用 `YANZHOU_HOME` 另选目录。把 `examples/foreshadow.json` 放进书房下的 `extensions` 目录。在当前源码构建的应用里选择「设置 → 模块与接口 → 重新加载扩展」，即可在稿纸上用 `+伏笔提纲` 调用示例。已发布的 Beta 2 需要重启。
 
 原创新稿默认在本机记录轨迹，底栏可以暂停。停用后仍保存原稿。恢复记录会以当时的全文、思路和素材为起点。每日字数可在成长记录中单独暂停和清除。书房与导出文件均为明文。先前写成正文又改为思路或删除的内容仍可能出现在旧记录中。
 

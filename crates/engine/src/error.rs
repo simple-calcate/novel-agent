@@ -53,3 +53,17 @@ impl From<serde_json::Error> for Fault {
         Self::new("format", format!("数据格式不正确（{err}）"))
     }
 }
+
+impl From<keel_runtime::Error> for Fault {
+    fn from(error: keel_runtime::Error) -> Self {
+        use keel_runtime::Kind;
+        let code = match error.kind {
+            Kind::Method => "method",
+            Kind::Invalid => "invalid",
+            Kind::Format => "format",
+            Kind::Stale => "stale",
+            _ => "plan",
+        };
+        Self::new(code, error.message)
+    }
+}

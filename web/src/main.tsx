@@ -1,7 +1,7 @@
 import { Suspense, useEffect } from "react";
 import { Assistant } from "./plugins/assistant/entry";
 import { createRoot } from "react-dom/client";
-import { call, explain, native, setPaperTheme } from "./host/bridge";
+import { call, explain, native, RpcError, setPaperTheme } from "./host/bridge";
 import { bindKeyboard } from "./host/actions";
 import { Studio, useStudio, type Props } from "./host/studio";
 import { discover } from "./host/discovery";
@@ -38,6 +38,7 @@ function App({
   useEffect(() => {
     setPaperTheme(prefs.theme === "night");
   }, [prefs.theme]);
+  useEffect(() => studio.watchExtensions(), [studio]);
   useEffect(() => {
     if (!native) return;
     const badge = () =>
@@ -78,9 +79,9 @@ function App({
     </>
   );
 }
-async function main() {
+async function main(recover = false) {
   try {
-    const boot = await call("system.boot", {});
+    const boot = await call(recover ? "system.recover" : "system.boot", {});
     const modules = registerViews(boot.plan, discover());
     screen.querySelector("span")!.textContent =
       boot.plan.modules.length + " 个写作模块已就绪";
@@ -94,15 +95,32 @@ async function main() {
     root.render(<App studio={studio} views={views} />);
   } catch (e) {
     ready();
+    const canRecover = !recover && e instanceof RpcError && e.code === "plan";
     root.render(
       <main className="boot-error">
         <Logo />
         <h1>书房暂时无法打开</h1>
         <p>{explain(e)}</p>
-        <p>
-          若刚刚修改了扩展，请修正或移出有问题的清单，再重新检查。原有稿件仍保存在本机。
-        </p>
-        <button className="btn primary" onClick={() => location.reload()}>
+        {canRecover && (
+          <>
+            <p>
+              可以先用内置模块继续写作。原稿和扩展文件都会保留，修好后在设置中重新加载。
+            </p>
+            <button
+              className="btn primary"
+              onClick={(event) => {
+                event.currentTarget.disabled = true;
+                void main(true);
+              }}
+            >
+              仅本次使用内置模块
+            </button>
+          </>
+        )}
+        <button
+          className={canRecover ? "link" : "btn primary"}
+          onClick={() => location.reload()}
+        >
           重新检查
         </button>
       </main>,

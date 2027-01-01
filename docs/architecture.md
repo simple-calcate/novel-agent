@@ -2,18 +2,37 @@
 
 ## 启动阶段
 
-[注册器](../crates/engine/src/registry.rs) 先收集所有清单，检查 API 主版本、语义化版本依赖、标识、授权和环。注册器按依赖关系维护就绪集合，每解除一项依赖便更新对应模块。多个模块同时可用时选择标识字典序靠前者。遇到环会给出一条真实的依赖路径，便于定位需要修改的清单。图验证通过后才按序执行安装函数。此时解析带类型的服务，检测接口和贡献项冲突，生成 JSON Schema 和装配指纹。校验失败时不会启用半套模块。同一个目录里的扩展全部读完才会注册。修复清单后可以在错误页重新检查，重试时不会重复注册之前成功读入的项。
+[Keel](../framework/README.md) 是独立 Rust 库，默认只依赖 `semver`。砚舟启用可选的 `rpc` 功能。[写作模块](../crates/engine/src/modules.rs)分四组注册作品和正文、记录和发布、全文检索、小鹭助手。[应用注册器](../crates/engine/src/registry.rs)负责读取受限的扩展文件、检查素材和模板、给跨语句读取提供一致的 SQLite 快照。
 
-[运行时](../crates/engine/src/lib.rs) 对外只读地暴露已装配计划。每次请求仍要查找绑定的处理函数、校验输入和当前版本。指纹覆盖清单、贡献内容和接口结构，用于比较两次装配。它无法证明实现代码的来源或可信性。
+[依赖图](../framework/src/graph.rs)首先检查标识、API、语义化版本、授权、选择的实现、依赖与环。多个模块同时可用时选择标识字典序靠前者。遇到环会给出实际路径。整张图通过后才按序执行安装函数，按提供方和 Rust 类型注入服务，检测接口和贡献项冲突。[接口层](../framework/src/rpc.rs)按类型复用 Schema，生成确定顺序的装配指纹。指纹覆盖清单、导出名、贡献内容、接口结构及当前选择的实现，用于比较计划，无法证明实现代码的来源或可信性。
+
+[引擎](../crates/engine/src/lib.rs)持有可替换的只读计划。原生调用方可用 `Engine::bind::<I, O>` 预先绑定，随后直接传递 Rust 类型，整个批次借用引擎。HTTP 请求按名称查找处理函数，从 JSON 字节直接解码为入参。Tauri 使用已解码的 JSON 值。两种传输共用 `Host::dispatch`，业务结果直接编码进响应缓冲区。输入格式、作品版本和权限仍逐次核对。详见[实测方法与限制](keel.md)。
+
+[原生宿主](../crates/desktop/src/lib.rs)在创建窗口之前注册引擎状态和更新任务。第一次访问书房时，由工作线程完成装配和数据库初始化。`OnceLock` 让并发到达的首批请求共享同一个宿主，避免 WebView 加载得快时向尚未注册的状态发送命令。
 
 采用进程内模块化架构，Windows、Linux 和安卓通过 Tauri IPC 调 Rust，应用本身不启动 HTTP 服务。可选的网页宿主只监听回环地址。正文输入由 CodeMirror 处理，React 订阅界面状态和统计量，Rust 处理增量编辑、事务、索引、回放与导出。相同的起始稿和有序操作可重复还原文稿。用户输入、时钟、磁盘和并发顺序仍在运行时产生。
 
 ## 增加模块
 
 1. 先执行 `npm run serve -- check examples/extensions` 检查[伏笔示例](../examples/extensions/foreshadow.json)。该命令只检查清单并打印报告。
-2. 将示例文件复制到书房目录的 `extensions/` 下，重启程序。打开「设置 → 模块与接口」可见「伏笔与回收」。在稿纸上输入 `+伏笔提纲` 并按 Tab，可插入四行注释。素材面板中也会出现「伏笔」类别。
+2. 将示例文件复制到书房目录的 `extensions/` 下。在当前源码构建的应用里打开「设置 → 模块与接口」，点「重新加载扩展」，可见「伏笔与回收」。在稿纸上输入 `+伏笔提纲` 并按 Tab，可插入四行注释。素材面板中也会出现「伏笔」类别。
 3. 外部格式为普通 JSON 文件，单个文件最大 256 KiB，模块标识以 `ext.` 开头。允许的能力是 `cards.contribute` 和 `snippets.contribute`。撤下文件后，已有的卡片仍可读取。
 4. 可执行模块走可信 Rust 源码和重新构建流程。运行 `cargo run --locked -p yanzhou-engine --example reading_time`，查看[反序注册服务和消费者的例子](../crates/engine/examples/reading_time.rs)。在 `builtins()` 注册自有模块后，执行 `npm run generate` 同步前端类型。注册器校验声明与授权，可信原生代码拥有进程本身的权限。
+
+## 运行中切换模块
+
+在桌面「设置 → 模块与接口」或安卓「设置 → 模块」展开「全文检索」，选择「自适应」或「逐章扫描」。默认的自适应策略在长篇查询满足条件时预筛候选章节。逐章扫描省去候选集合。书房的 `library.search` 和小鹭的 `assistant.search` 在装配时选定同一策略。两者各自的结果数量、排序和随文思路授权规则保持不变。
+
+也可以手工将[模块配置](../examples/modules.json)放在书房目录下，与 `studio.sqlite3` 同级，点「重新加载扩展」。`{"search":"scan"}` 选择逐章扫描。空对象或没有配置文件时使用默认实现。未知实现、重复键、符号链接、非普通文件和超出 256 KiB 的配置都会被拒绝。运行 `npm run serve -- check examples/extensions examples/modules.json` 可以离线检查组合。
+
+[替换过程](../crates/engine/src/assembly.rs)分为以下几步。
+
+1. 发起切换的窗口先完成输入法组合并保存当前稿件。宿主取得计划快照及对应的代际凭据。构建新依赖图、读取文件、准备配置临时文件和比较接口结构时不占用引擎互斥锁。
+2. 切换预编译实现时，调用方必须给出看到的计划指纹。宿主验证该模块的可选项、磁盘配置及扩展是否已改变，避免把其他修改一起保存。写入仅针对本书房的 `modules.json`。在独占引擎访问期间，再核对代际和磁盘状态，加非阻塞文件锁并替换配置。外部编辑器不受应用间的协作锁约束。
+3. 在两次完整请求之间发布新计划并替换派生的素材分类。旧版、异书房的候选和改变请求或响应结构的候选均不能生效。任何前置校验失败都保留运行中的旧计划。用户撤下扩展后，原有卡片仍可读。
+4. [界面宿主](../web/src/host/studio.ts)更新模板和分类，保留编辑器实例、光标与撤销历史。支持 BroadcastChannel 的同源窗口收到通知后，向自己的宿主重新读取计划。消息中没有文稿或可执行内容。
+
+如果外部配置在冷启动时就有错误，修复后可点「重新检查」，也可明确选择「仅本次使用内置模块」。这会保留原文件，在同一个书房中继续写作。修复后点「重新加载扩展」结束临时模式。数据库错误无法使用这一入口绕过。
 
 ## 替换界面
 
@@ -79,7 +98,7 @@ export default function Shore({ studio }: Props) {
 
 ## 请求接口
 
-执行 `npm run serve -- schema` 打印 31 个模块方法的接口定义，也可从「本地就绪」导出。前端[类型声明](../web/src/host/protocol.ts)由 Rust 生成。另有两个只接收空对象的系统方法。网页服务运行时可以在本机调用，例如下列命令。
+执行 `npm run serve -- schema` 打印 35 个模块方法的接口定义，也可从「设置 → 模块与接口」导出。前端[业务类型](../web/src/host/protocol.ts)由 Rust 生成。[宿主系统接口](../web/src/host/bridge.ts)另行声明。除了 `system.select`，其他系统接口只接收空对象。网页服务运行时可以在本机调用。
 
 ```sh
 curl -fsS -H 'Content-Type: application/json' -H 'x-yanzhou: 1' \
@@ -88,14 +107,16 @@ curl -fsS -H 'Content-Type: application/json' -H 'x-yanzhou: 1' \
 
 | 分组 | 方法 |
 | --- | --- |
-| 系统 | system.boot、system.schema |
+| 系统 | system.boot、system.schema、system.reload、system.select、system.recover |
 | 作品 | book.list、book.desk、book.create、book.open、book.snapshot、book.restore、book.trash、book.erase |
 | 内容 | chapter.read、manuscript.commit、manuscript.notes、card.list、library.search |
 | 轨迹 | history.record、history.clear、history.list、history.replay、history.inspect、history.passage、history.export |
 | 交稿 | publication.prepare、publication.list、publication.mark |
 | 成长 | growth.summary、growth.day、growth.configure |
-| 助手 | assistant.tools、assistant.search、assistant.followups、assistant.remember |
+| 助手 | assistant.tools、assistant.search、assistant.followups、assistant.remember、assistant.topics、assistant.recall、assistant.lookup、assistant.checkpoint |
 | 训练 | training.preview |
+
+`system.select` 接收 `{"fingerprint":"当前装配指纹","module":"search","variant":"scan"}`，显式传 `"variant":null` 恢复默认。选择、重载和临时恢复都返回与 `system.boot` 相同的书房和计划。临时模式另含 `builtinOnly: true`。选择失败若返回 `stale`，请先重新加载扩展以核对变化。
 
 网页宿主供本机开发与集成使用。同机程序可以调用它，请保持回环绑定。文件导出单独使用 `POST /api/v1/files/export`，请求包括 `id`、`revision`、`format`、`includeCards`，提取样本还可提供 `options`。`activities` 导出按段和工具整理的轨迹，`jsonl` 导出离线工具需要的原始事件。两者的 `includeCards` 同时控制随文思路和素材。格式支持 `txt`、`md`、`json`、`activities`、`jsonl` 和 `samples`。桌面端使用系统文件对话框。安卓通过[系统文件选择器](https://developer.android.com/training/data-storage/shared/documents-files)获取指定文件的写入许可，在私有目录生成完整的临时稿，再写入选定的内容 URI。三者共用[同一份导出器](../crates/engine/src/output.rs)，在一次读取事务里核对版本并生成文件。
 
