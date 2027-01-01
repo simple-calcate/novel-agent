@@ -2241,6 +2241,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "keel-runtime"
+version = "0.1.0"
+dependencies = [
+ "schemars 1.2.3",
+ "semver",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+]
+
+[[package]]
 name = "keyboard-types"
 version = "0.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
