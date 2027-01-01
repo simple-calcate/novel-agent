@@ -15,8 +15,10 @@
 | 设备 | 打开方式 | 预览 |
 | --- | --- | --- |
 | [Windows x64](docs/windows.md) | 运行 `yanzhou-windows-x64-setup.exe`，或完整解压 `yanzhou-windows-x64.zip` 后打开 `yanzhou.exe` | [停笔后的稿纸](docs/images/windows.png) |
-| [Android 14+ · ARM64 / x86_64](docs/android.md) | 将 `yanzhou-android.apk` 传到手机并安装，常用动作在「设置 → 触控」更换 | [手机上的停笔小结](docs/images/android-pause.png) |
+| [Android 14+ · ARM64](docs/android.md) | 将 `yanzhou-android.apk` 传到手机并安装，常用动作在「设置 → 触控」更换 | [手机上的停笔小结](docs/images/android-pause.png) |
 | [Linux x86_64](docs/linux.md) | 解压 `yanzhou-linux-x86_64.tar.gz` 后运行 `./yanzhou`。本项目内可直接运行 `./target/release/yanzhou` | [动笔和停笔实录](docs/images/rhythm.mp4) |
+
+当前源码的安卓包只包含 ARM64。已经发布的 Beta 2 另含 x86_64 原生库。
 
 Windows 预览版未做发行签名，安装向导会在缺少 WebView2 时引导联网安装。安卓使用本地预览签名。换设备时可通过「导出 → JSON 作品备份」和「导入文稿」另存原稿、思路与素材。两端不会自动同步。
 
@@ -151,7 +153,7 @@ npm run desktop
 | `npm run package` | 构建桌面可执行文件，资源嵌入二进制 |
 | `npm run package:linux` | 打包本机架构的桌面程序、离线工具、扩展示例与[简明用法](docs/linux.md)，输出到 `target/release/` |
 | `npm run package:windows` | 生成 Windows x64 简体中文安装程序、解压版和校验文件。加 `-- --zip-only` 只打解压版 |
-| `npm run package:android` | 初始化 Android 工程并生成[本地签名的通用 APK](docs/android.md#从源码打包) |
+| `npm run package:android` | 初始化 Android 工程并生成[本地签名的 ARM64 APK](docs/android.md#从源码打包) |
 | `npm run contributors` | 用 GitHub CLI 刷新贡献者名单、本地头像和本文末尾的贡献者区 |
 | `npm run release:prepare` 和 `npm run release:verify` | [在本地生成和验证更新清单](docs/updates.md#准备发布)，不会自动上传 |
 | `cargo build --release --locked -p yanzhou-engine --bin yz-data` | 构建离线数据工具 |
@@ -160,6 +162,10 @@ npm run desktop
 | `npm run test:native` | Linux 桌面构建后，在具备 WebKitWebDriver 的测试显示器上测试原生进程 |
 | `YANZHOU_TEST_FLOAT=1 YANZHOU_TEST_CLIPBOARD=1 npm run test:native` | 在独立 Linux 测试桌面上额外验证两个窗口、最小化、退出和系统剪贴板，会改动该桌面的剪贴板 |
 | `YANZHOU_TEST_IDLE=1 npm run test:native` | 另用原生时钟实测 30 秒停笔，检查建议、焦点和原稿，可同时开启上面的两个选项 |
+| `npm run check:framework` | 分别检查独立框架的默认功能与可选 RPC 功能 |
+| `npm run package:framework` | [在工作区外验证 Keel](docs/keel.md#把框架带到另一个项目)，生成可直接引用的源码 ZIP、Cargo 包和校验文件 |
+| `npm run bench:game` | 对比直接调用、预编译规则与自定义参数，复核不同帧间隔下的完整模拟结果 |
+| `npm run bench:runtime` | 测量装配、打开千章作品和读章，可通过 `-- 旧版可执行文件路径` 交替对比 |
 | `npm run bench:ui -- 5000` | 用 Chromium 与临时书房测试 5,000 章的启动、切章、连续输入与交稿预览，读回保存结果 |
 | `npm run bench:ui -- 5000 --history` | 追加 155 轮模拟问答，测输入耗时和重开速度，逐条核对问题并检查回答数量和未发草稿 |
 
@@ -167,12 +173,13 @@ Windows 上打包需安装 [Tauri 的 Windows 构建依赖](https://v2.tauri.app
 
 ## 继续开发
 
+- [Keel 原生模块框架](framework/README.md) · [游戏循环示例](framework/examples/arena.rs) · [性能验证](docs/keel.md)
 - [模块、接口和整套界面替换](docs/architecture.md)
 - [从写作轨迹得到可审核的训练候选数据](docs/data.md)
 - [界面插画、字体与生成提示词](docs/artwork.md)
 - [可直接试用的 JSON 扩展](examples/extensions/foreshadow.json) 与 [可运行的 Rust 模块](crates/engine/examples/reading_time.rs)
 
-界面截图来自临时书房，使用演示稿件、字数和本机模拟模型。软件没有训练或捆绑大语言模型。Linux 在 X11 和 Wayland 下验证。Windows x64 在隔离的 Wine 环境中使用 WebView2 和测试专用的软件渲染参数验证。安卓在采用 4 KB 和 16 KB 内存页的 Android 16 x86_64 模拟器上验证。仍需在原生 Windows、首次安装 WebView2 的环境和 ARM64 手机复测。
+界面截图来自临时书房，使用演示稿件、字数和本机模拟模型。软件没有训练或捆绑大语言模型。Linux 在 X11 和 Wayland 下验证。Windows x64 在隔离的 Wine 环境中使用 WebView2 和测试专用的软件渲染参数验证。当前安卓源码仅打包 ARM64，在 Android 16 的 16 KiB 内存页模拟器上通过 ARM 转译试写。仍需在原生 Windows、首次安装 WebView2 的环境和 ARM64 手机复测。
 
 ## 项目贡献者
 

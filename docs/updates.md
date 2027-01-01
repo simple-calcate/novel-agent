@@ -64,12 +64,14 @@ npm run release:verify
 
 分机打包时，把四个安装包及各自的 `.sha256` 和 `.build.json` 汇入签名机的 `target/release/`。准备命令会复核版本、公钥、包摘要、安卓证书和名单，生成 `target/publish/v<完整版本>/`。只上传该目录的七个文件。
 
+安卓打包会检查 APK 内每个原生库及系统声明的架构，在构建记录中写入 `"abi": "arm64-v8a"`。旧双架构包的记录缺少这个字段，不能用于准备新版本。已发布的 Beta 2 客户端按平台检查更新，无法区分安卓 CPU 架构。下一次发布说明应标明仅支持 ARM64，提醒仅支持 x86_64 的设备保留旧版并导出作品。
+
 | 文件 | 用途 |
 | --- | --- |
 | `yanzhou-windows-x64-setup.exe` | Windows 安装版 |
 | `yanzhou-windows-x64.zip` | Windows 便携版 |
 | `yanzhou-linux-x86_64.tar.gz` | Linux 解压包 |
-| `yanzhou-android.apk` | Android 14+ 通用包 |
+| `yanzhou-android.apk` | Android 14+ ARM64 安装包 |
 | `SHA256SUMS.txt` | 四个文件的 SHA-256 |
 | `yanzhou-update.json` | 版本、更新说明、固定资产名、长度与摘要 |
 | `yanzhou-update.json.sig` | 对原始清单文件的 64 字节 Ed25519 签名 |

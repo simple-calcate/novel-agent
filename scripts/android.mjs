@@ -1,5 +1,10 @@
 // Keep the generated Gradle project out of source control. Apply the app's
 // manifest, insets and icons each time using the locked local Tauri CLI.
+import {
+  androidBuildArgs,
+  androidProperties,
+  verifyLibraries,
+} from "./android-target.mjs";
 import { execFileSync } from "node:child_process";
 import {
   copyFileSync,
@@ -11,6 +16,8 @@ import {
 } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
+const args = process.argv.slice(2);
+const buildArgs = args.includes("--init") ? null : androidBuildArgs(args);
 const root = fileURLToPath(new URL("..", import.meta.url));
 const cwd = join(root, "crates", "desktop");
 const cli = join(root, "node_modules", "@tauri-apps", "cli", "tauri.js");
@@ -45,6 +52,12 @@ if (gradle.match(field)?.length !== 1)
   throw Error("未找到唯一的 minSdk 声明，请重新初始化安卓工程。");
 const upgraded = gradle.replace(field, (_, prefix) => prefix + minSdk);
 if (gradle !== upgraded) writeFileSync(gradleFile, upgraded);
+// Set plugin defaults as well as the CLI target. A previous development
+// build may still have other architectures under src/main/jniLibs.
+const propertiesFile = join(cwd, "gen/android/gradle.properties");
+const properties = readFileSync(propertiesFile, "utf8");
+const configured = androidProperties(properties);
+if (configured !== properties) writeFileSync(propertiesFile, configured);
 tauri("icon", join(root, "web", "public", "mark.svg"), "-o", icons);
 cpSync(join(icons, "android"), join(main, "res"), { recursive: true });
 cpSync(join(source, "res"), join(main, "res"), { recursive: true });
@@ -60,18 +73,14 @@ copy("update-bridge.pro");
 copy("file_paths.xml", "res", "xml");
 copy("local_only.xml", "res", "xml");
 
-if (!process.argv.includes("--init")) {
-  const args = process.argv.slice(2);
-  tauri(
-    "android",
-    "build",
-    "--ci",
-    "--apk",
-    "--target",
-    "aarch64",
-    "x86_64",
-    ...args,
-  );
-  if (!args.includes("--debug") && !args.includes("-d"))
-    await import("./seal-android.mjs");
+if (buildArgs) {
+  tauri(...buildArgs);
+  if (args.includes("--debug") || args.includes("-d")) {
+    verifyLibraries(
+      join(
+        cwd,
+        "gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk",
+      ),
+    );
+  } else await import("./seal-android.mjs");
 }

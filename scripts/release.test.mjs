@@ -23,6 +23,7 @@ test("隔离签名与验签，拦截工具账号、过期构建、错误证书�
   const file = (path) => join(dir, path);
   for (const path of [
     "scripts/release.mjs",
+    "scripts/android-target.mjs",
     "scripts/people.mjs",
     "Cargo.toml",
     "package.json",
@@ -105,6 +106,9 @@ test("隔离签名与验签，拦截工具账号、过期构建、错误证书�
     certificate:
       "b489cc11b3418ecd47740c893f9c21caa4e4c3b163561569d0bceb783a715727",
   };
+  writeFileSync(receipt, JSON.stringify(current));
+  run("prepare", /架构/);
+  current.abi = "arm64-v8a";
   writeFileSync(receipt, JSON.stringify({ ...current, version: "0.0.0" }));
   run("prepare", /构建版本/);
   writeFileSync(receipt, JSON.stringify(current));

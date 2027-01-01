@@ -23,6 +23,7 @@ import {
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { strict as assert } from "node:assert";
+import { androidAbi } from "./android-target.mjs";
 import { credits } from "./people.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -139,7 +140,7 @@ function record(file, certificate) {
     version,
     publicKey: read(keyPath),
     ...a,
-    ...(file === files.android ? { certificate } : {}),
+    ...(file === files.android ? { certificate, abi: androidAbi } : {}),
   };
 }
 // Called by the packagers after their platform checks. Stale products from a
@@ -227,7 +228,7 @@ function prepare() {
     assert.deepEqual(
       json(join(release, file + ".build.json")),
       expected,
-      file + " 构建版本、摘要或签名身份不符，请重新打包。",
+      file + " 构建版本、架构、摘要或签名身份不符，请重新打包。",
     );
     assets[target] = { file, bytes: expected.bytes, sha256: expected.sha256 };
   }

@@ -1,10 +1,10 @@
 # 砚舟 · 安卓试用版
 
-把 `yanzhou-android.apk` 传到手机，打开文件并按系统提示安装。一个包内含 ARM64 和 x86_64 两种版本，最低系统为 Android 14（API 34）。请使用近期的 Android System WebView。它还没有上架应用商店。
+把 `yanzhou-android.apk` 传到手机，打开文件并按系统提示安装。当前源码只为 ARM64（`arm64-v8a`）打包，最低系统为 Android 14（API 34）。请使用近期的 Android System WebView。它还没有上架应用商店。
 
 ## 从旧版本升级
 
-使用原渠道、相同签名的 APK 直接覆盖安装。不要先卸载。Beta 1 需要手动升级一次。新版在「设置 → 关于」检查更新并核对安装包。若要允许砚舟安装，请在安卓系统设置中单独授权，回来再点「保存并安装」，最后由系统询问是否更新。取消安装仍能继续使用旧版。也可以一直关闭授权，从发布页手动下载。
+已发布的 Beta 2 还包含 x86_64 原生库。仅支持 x86_64 的设备请保留旧版，换设备前先导出作品。ARM64 手机使用原渠道、相同签名的 APK 直接覆盖安装。不要先卸载。Beta 1 需要手动升级一次。新版在「设置 → 关于」检查更新并核对安装包。若要允许砚舟安装，请在安卓系统设置中单独授权，回来再点「保存并安装」，最后由系统询问是否更新。取消安装仍能继续使用旧版。也可以一直关闭授权，从发布页手动下载。
 
 ## 手机上接着写
 
@@ -51,7 +51,11 @@
 
 ## 试用范围
 
-已在 Android 16 的 x86_64 模拟器上试写，覆盖 4 KB 与 16 KB 内存页。16 KB 模拟器分配 2.5 GB 内存时，首次开机曾因内存不足被系统回收 WebView，重开后可继续写作。分配 4 GB 的全新模拟器首次安装后可正常写作。ARM64 版本已检查安装包及原生库，尚未在真机上试写。
+在 Android 16、16 KiB 内存页的模拟器上，用原预览证书签名的单架构 APK 覆盖安装本地 Beta 2 双架构包。两包版本号相同，系统保留了首次安装时间。覆盖后连续 6 次冷启动，均在编辑器中读回升级前写下的原文。系统报告 `primaryCpuAbi=arm64-v8a`，无第二架构。这个测试覆盖了包替换和数据保留，未通过网络更新通道分发。
+
+另用 ARM64 调试包检查了模块切换、重启恢复、错误回退及临时跳过损坏配置。模拟器使用 ARM 指令转译，尚未在 ARM64 真机上验证输入法、耗电和性能。
+
+在「设置 → 模块 → 全文检索」可以切换检索方式，无需打开应用私有目录。若启动检查发现配置错误，可选「仅本次使用内置模块」继续写作。修复配置后点「重新加载扩展」。
 
 ## 从源码打包
 
@@ -59,12 +63,12 @@
 
 ```sh
 npm ci
-rustup target add aarch64-linux-android x86_64-linux-android
+rustup target add aarch64-linux-android
 npm run package:android
 ```
 
 首次打包会初始化 Gradle 项目。需要重新初始化时可运行 `npm run android:init`。持久改动放在 [Android 模板](../crates/desktop/android/) 和[打包脚本](../scripts/android.mjs)，生成目录 `crates/desktop/gen/` 不纳入 Git。调试版可运行 `npm run package:android -- --debug`，调试签名与预览签名不同。
 
-每次构建都会同步最低系统版本，已有的 Gradle 工程也会更新。签名前会从 APK 复核应用标识、版本号、最低和目标 API、安装权限以及 Tauri 与更新插件的入口。若报告缺少 `getPluginManager`，请确认 `update-bridge.pro` 已随工程复制，检查 R8 收缩配置后重新打包。
+构建脚本会同步最低系统版本和 ARM64 架构配置，已有的 Gradle 工程也会更新。Gradle 的产物目录仍叫 `universal`，构建时仅选 `aarch64`。调试包与预览包都会核对 APK 内各个原生库的目录、ELF64 机器类型和 16 KiB 内存页对齐。预览包还会复核应用标识、版本号、最低和目标 API、安装权限以及 Tauri 与更新插件的入口。若报告缺少 `getPluginManager`，请确认 `update-bridge.pro` 已随工程复制，检查 R8 收缩配置后重新打包。
 
-发行构建在 `target/release/` 写入 APK 和 `.sha256`，检查签名、两种架构、[16 KB 内存页兼容性](https://developer.android.com/guide/practices/page-sizes)和权限。脚本分别检查压缩包内文件的位置与每个原生库的 ELF 加载段。首次构建在 `.local/android-preview/` 生成本地预览签名。请安全备份整个签名目录，勿提交或分发。后续安装包需沿用原签名才能覆盖升级。签名文件不完整时打包会终止。正式分发前请规划[正式签名和升级路径](https://v2.tauri.app/distribute/sign/android/)，并补做目标机型上的安装、输入法和升级测试。
+发行构建在 `target/release/` 写入 APK 和 `.sha256`，检查签名、ARM64 架构、[16 KB 内存页兼容性](https://developer.android.com/guide/practices/page-sizes)和权限。脚本核对 APK 声明的唯一 ABI、库文件路径、ELF64 的 AArch64 机器类型、各加载段对齐和压缩包内偏移。若有旧架构混入，构建不会生成新的发布凭据。首次构建在 `.local/android-preview/` 生成本地预览签名。请安全备份整个签名目录，勿提交或分发。后续安装包需沿用原签名才能覆盖升级。签名文件不完整时打包会终止。正式分发前请规划[正式签名和升级路径](https://v2.tauri.app/distribute/sign/android/)，并补做目标机型上的安装、输入法和升级测试。

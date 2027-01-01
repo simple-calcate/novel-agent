@@ -1,5 +1,6 @@
 // Preview signing is intentionally separate from any store credentials.
 import { execFileSync } from "node:child_process";
+import { apkAbi, exe, java, verifyLibraries } from "./android-target.mjs";
 import { recordPackage } from "./release.mjs";
 import { createHash, randomBytes } from "node:crypto";
 import {
@@ -13,7 +14,6 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { join, basename } from "node:path";
 
@@ -33,62 +33,12 @@ const out = join(
   "crates/desktop/gen/android/app/build/outputs/apk/universal/release",
 );
 const input = join(out, "app-universal-release-unsigned.apk");
-if (!existsSync(input)) throw Error("请先构建未签名的通用 Release APK。");
+if (!existsSync(input)) throw Error("请先构建未签名的 ARM64 Release APK。");
 const keys = join(root, ".local", "android-preview");
 const store = join(keys, "yanzhou-preview.p12");
 const secret = join(keys, "password");
 const alias = "yanzhou-preview";
 const target = join(release, "yanzhou-android.apk");
-const exe = (name) => name + (process.platform === "win32" ? ".exe" : "");
-const java = (name) =>
-  process.env.JAVA_HOME
-    ? join(process.env.JAVA_HOME, "bin", exe(name))
-    : exe(name);
-// zipalign verifies the offsets of files in the archive. The loader also
-// needs every ELF LOAD segment inside those files aligned to 16 KiB.
-function verifyLibraries(apk) {
-  const ndk = process.env.NDK_HOME || process.env.ANDROID_NDK_HOME;
-  if (!ndk) throw Error("请设置 NDK_HOME 以核对原生库内存页对齐。");
-  const prebuilt = join(ndk, "toolchains", "llvm", "prebuilt");
-  const readelf = readdirSync(prebuilt)
-    .map((host) => join(prebuilt, host, "bin", exe("llvm-readelf")))
-    .find(existsSync);
-  if (!readelf) throw Error("找不到 NDK 中的 llvm-readelf。");
-  const list = execFileSync(java("jar"), ["tf", apk], { encoding: "utf8" })
-    .split(/\r?\n/u)
-    .filter((path) => path.startsWith("lib/") && path.endsWith(".so"));
-  if (
-    !list.length ||
-    list.some(
-      (path) => !/^lib\/(arm64-v8a|x86_64)\/[a-zA-Z0-9_.+-]+\.so$/u.test(path),
-    )
-  )
-    throw Error("APK 的原生库列表不符合预期。");
-  const dir = mkdtempSync(join(tmpdir(), "yanzhou-elf-"));
-  try {
-    execFileSync(java("jar"), ["xf", apk, ...list], { cwd: dir });
-    for (const lib of list) {
-      const headers = execFileSync(readelf, ["-lW", join(dir, lib)], {
-        encoding: "utf8",
-      });
-      const loads = headers
-        .split("\n")
-        .filter((line) => /^\s*LOAD\s/u.test(line));
-      if (
-        !loads.length ||
-        !loads.every(
-          (line) => Number(line.trim().split(/\s+/u).at(-1)) >= 16384,
-        )
-      )
-        throw Error(lib + " 的 LOAD 段未按 16 KiB 对齐。请重新链接原生库。");
-      console.log(
-        lib + " 的 " + loads.length + " 个 LOAD 段已通过 16 KiB 对齐检查。",
-      );
-    }
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-}
 verifyLibraries(input);
 // The release shrinker may drop JNI-only methods even though Gradle succeeds.
 // Check the actual APK before touching any signing credentials.
@@ -200,7 +150,7 @@ run(join(tools, exe("zipalign")), ["-c", "-P", "16", "4", temp]);
 const data = execFileSync(join(tools, exe("aapt")), ["dump", "badging", temp], {
   encoding: "utf8",
 });
-const abis = data.split("\n").find((line) => line.startsWith("native-code:"));
+const abis = apkAbi(data);
 const config = JSON.parse(
   readFileSync(join(root, "crates/desktop/tauri.conf.json"), "utf8"),
 );
@@ -217,11 +167,9 @@ if (
   );
 if (
   !data.includes("package: name='studio.yanzhou.writer'") ||
-  !data.includes("android.permission.REQUEST_INSTALL_PACKAGES") ||
-  !abis?.includes("'arm64-v8a'") ||
-  !abis.includes("'x86_64'")
+  !data.includes("android.permission.REQUEST_INSTALL_PACKAGES")
 )
-  throw Error("APK 的应用标识、更新权限或 CPU 架构不匹配。");
+  throw Error("APK 的应用标识、更新权限不匹配。");
 if (
   data.includes("application-debuggable") ||
   /android\.permission\.(?:MANAGE_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE|SYSTEM_ALERT_WINDOW)/.test(
