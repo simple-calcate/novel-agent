@@ -50,6 +50,78 @@ fn rows(e: &mut Engine, p: &Project, include: bool) -> Value {
     .unwrap()
 }
 #[test]
+fn a_bulk_import_validates_every_chapter_and_keeps_the_original_order_and_text() {
+    let mut e = Engine::memory(false).unwrap();
+    let mut book = json!({
+        "origin": "imported", "recording": true,
+        "details":{"title":"烟雨","genre":"奇幻","goal":0,"cover":"jade","synopsis":""},
+        "chapters":[
+            {"title":"零","body":"江🚣水。 // 不计字数\n云"},
+            {"title":"一","body":"／／ 伏笔"},
+            {"title":"二","body":""}
+        ]
+    });
+    for invalid in [
+        json!({"title":"　","body":"无题"}),
+        json!({"title":"二","body":"回\r车"}),
+        json!({"title":"二","body":"空\u{0}格"}),
+    ] {
+        book["chapters"][2] = invalid;
+        assert!(e.call("book.create", book.clone()).is_err());
+        assert_eq!(e.call("book.list", json!({})).unwrap(), json!([]));
+    }
+    book["chapters"][2] = json!({"title":"二","body":""});
+    let created: Project =
+        serde_json::from_value(e.call("book.create", book.clone()).unwrap()).unwrap();
+    let snapshot = snapshot(&mut e, &created);
+    let chapters = &created.doc.chapters;
+    assert_eq!(created.doc.active, chapters[0].id);
+    assert_eq!(chapters.len(), 3);
+    for (i, c) in chapters.iter().enumerate() {
+        assert_eq!(c.title, book["chapters"][i]["title"]);
+        assert_eq!(snapshot["bodies"][&c.id], book["chapters"][i]["body"]);
+        assert_eq!(c.words, [5, 0, 0][i]);
+    }
+    assert_eq!(history(&mut e, &created)["total"], 1);
+}
+
+#[test]
+fn chapter_read_checks_revision_and_project_before_returning_text() {
+    let mut e = Engine::memory(false).unwrap();
+    let p = project(&mut e, true);
+    let other = project(&mut e, false);
+    let c = &p.doc.active;
+    let key = json!({"id":p.doc.id,"chapter":c,"revision":p.revision});
+    assert_eq!(
+        e.call("chapter.read", key.clone()).unwrap()["body"],
+        "江🚣水\n云"
+    );
+    for id in [&other.doc.id, "absent"] {
+        let mut wrong_book = key.clone();
+        wrong_book["id"] = json!(id);
+        assert_eq!(
+            e.call("chapter.read", wrong_book).unwrap_err().code,
+            "missing"
+        );
+    }
+    let ack = e
+        .call(
+            "manuscript.commit",
+            batch(&p, "read-after-edit", vec![edit(c, 0, "江", "河")]),
+        )
+        .unwrap();
+    assert_eq!(
+        e.call("chapter.read", key.clone()).unwrap_err().code,
+        "conflict"
+    );
+    let mut fresh = key;
+    fresh["revision"] = ack["revision"].clone();
+    assert_eq!(
+        e.call("chapter.read", fresh).unwrap(),
+        json!({"body":"河🚣水\n云","revision":ack["revision"]})
+    );
+}
+#[test]
 fn atomic_replay_handles_unicode_retries_and_revision_conflicts() {
     let mut e = Engine::memory(false).unwrap();
     let p = project(&mut e, true);
@@ -406,7 +478,7 @@ fn schema_one_migrates_without_reseeding_or_renumbering() {
             .unwrap()
             .query_row("PRAGMA user_version", [], |r| r.get::<_, i32>(0))
             .unwrap(),
-        5
+        7
     );
 }
 

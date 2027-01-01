@@ -3,6 +3,7 @@ node_modules/
 /dist
 /data
 /.local
+**/ed25519.pem
 /playwright-report
 /test-results
 /crates/desktop/gen

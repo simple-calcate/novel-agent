@@ -18,4 +18,5 @@ tar --owner=0 --group=0 --numeric-owner \
 chmod 644 "$archive"
 mv -- "$archive" "$parent/$name.tar.gz"
 (cd "$parent" && sha256sum "$name.tar.gz" >"$name.tar.gz.sha256")
+if [[ "$(uname -m)" == x86_64 ]]; then node scripts/release.mjs linux; fi
 printf '已打包到 %s/%s.tar.gz\n' "$parent" "$name"

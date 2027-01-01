@@ -2,6 +2,9 @@
 #[cfg(desktop)]
 mod companion;
 mod destination;
+#[cfg(target_os = "android")]
+mod paper;
+mod updates;
 use serde_json::Value;
 use std::{
     env,
@@ -21,6 +24,26 @@ fn editor(window: &WebviewWindow) -> Result<()> {
     }
 }
 
+#[tauri::command]
+async fn assistant_measure(
+    window: WebviewWindow,
+    request: yanzhou_assistant::Measurement,
+) -> Result<yanzhou_assistant::Tokens> {
+    editor(&window)?;
+    yanzhou_assistant::measure(request)
+        .await
+        .map_err(Fault::invalid)
+}
+#[tauri::command]
+async fn assistant_limits(
+    window: WebviewWindow,
+    request: yanzhou_assistant::Probe,
+) -> Result<yanzhou_assistant::Limits> {
+    editor(&window)?;
+    yanzhou_assistant::limits(request)
+        .await
+        .map_err(Fault::invalid)
+}
 #[tauri::command]
 async fn assistant_chat(
     window: WebviewWindow,
@@ -160,13 +183,22 @@ async fn save_export(
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let context = tauri::generate_context!();
-    // CodeMirror handles text drops itself. Windows' native file drop
-    // hook takes over WebView2's OLE target, although we never consume it.
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "windows", target_os = "android"))]
     let context = {
         let mut context = context;
         for window in &mut context.config_mut().app.windows {
-            window.drag_drop_enabled = false;
+            #[cfg(target_os = "windows")]
+            {
+                // CodeMirror handles text drops itself. Windows' native file
+                // drop hook otherwise takes over WebView2's OLE target.
+                window.drag_drop_enabled = false;
+            }
+            #[cfg(target_os = "android")]
+            {
+                // MainActivity supplies the current paper colour before the
+                // first HTML frame. A fixed WebView background would cover it.
+                window.background_color = None;
+            }
         }
         context
     };
@@ -175,6 +207,8 @@ pub fn run() {
     let builder = builder.on_window_event(companion::cleanup);
     #[cfg(target_os = "android")]
     let builder = builder
+        .plugin(paper::plugin())
+        .plugin(updates::android::plugin())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(
@@ -184,21 +218,33 @@ pub fn run() {
         );
     builder
         .setup(|app| {
+            #[cfg(target_os = "windows")]
+            updates::cleanup_windows();
             let home = match env::var_os("YANZHOU_HOME") {
                 Some(path) => PathBuf::from(path),
                 None => app.path().app_data_dir()?,
             };
             app.manage(Studio(Arc::new(Mutex::new(Host::new(home)))));
+            app.manage(updates::Tasks::default());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             #[cfg(desktop)]
             companion::companion_control,
+            #[cfg(target_os = "android")]
+            paper::paper_theme,
             dispatch,
             open_portal,
             save_text,
             save_export,
+            updates::update_cached,
+            updates::update_check,
+            updates::update_download,
+            updates::update_cancel,
+            updates::update_install,
             assistant_chat,
+            assistant_measure,
+            assistant_limits,
             assistant_stream,
             assistant_portrait,
             assistant_cancel

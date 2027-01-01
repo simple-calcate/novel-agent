@@ -18,6 +18,22 @@ yanzhou-engine.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tauri = { version = "~2.12", features = [] }
+reqwest = { version = "0.12.28", default-features = false, features = ["rustls-tls"] }
+quick-xml = "0.42"
+tokio = { workspace = true, features = ["sync", "time", "fs", "io-util"] }
+tempfile.workspace = true
+semver = "1"
+hex = "0.4"
+ring = "0.17.14"
+sha2 = "0.10"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+tar = { version = "0.4.47", default-features = false }
+flate2 = "1"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+zip = { version = "6.0.0", default-features = false, features = ["deflate-flate2"] }
+flate2 = "1"
 
 [target.'cfg(not(target_os = "android"))'.dependencies]
 rfd = "0.16"
@@ -27,7 +43,6 @@ open = "5.4.5"
 tauri-plugin-dialog = "2.8.1"
 tauri-plugin-fs = "2.6.0"
 tauri-plugin-opener = "2.7.0"
-tempfile.workspace = true
 
 [features]
 default = []

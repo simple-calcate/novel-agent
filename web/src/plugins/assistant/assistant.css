@@ -432,7 +432,8 @@
     padding-right: 54px;
   }
 }
-.pet-profile {
+.pet-profile,
+.topic-switch {
   display: flex;
   align-items: center;
   min-width: 0;
@@ -441,15 +442,18 @@
   padding-right: 5px;
   color: var(--muted);
 }
-.pet-profile .assistant-title b {
+.assistant-title b {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.pet-profile > svg:last-child {
+.pet-profile > svg:last-child,
+.topic-switch > svg {
   flex: none;
   margin-left: 7px;
 }
+.topic-switch:hover,
+.topic-switch[aria-expanded="true"],
 .pet-profile:hover,
 .pet-profile[aria-expanded="true"] {
   background: var(--soft);
@@ -694,12 +698,32 @@
     min-height: 96px;
   }
 }
+.budget-settings fieldset {
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  margin: 8px 0;
+}
+.token-inputs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(146px, 100%), 1fr));
+  gap: 8px;
+  margin-block: 10px;
+}
+.token-inputs label {
+  min-width: 0;
+}
+.token-inputs .field {
+  max-width: 100%;
+}
+.budget-settings summary,
 .worker-settings summary,
 .paint-settings summary {
   cursor: pointer;
   color: var(--green);
   font-size: 13px;
 }
+.budget-settings p,
 .worker-settings p,
 .paint-settings p {
   margin: 8px 0;
@@ -760,9 +784,58 @@
     gap: 2px;
   }
 }
+/* While choosing a grant on touch screens, keep the collapse target
+   visible and scroll only this region, even with the keyboard open. */
+.ai-access {
+  overscroll-behavior: contain;
+  scroll-padding-block: 42px 10px;
+}
+.ai-access summary {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface);
+}
+.ai-access[open] summary > svg:last-child {
+  transform: rotate(180deg);
+}
+.ai-access fieldset {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.assistant-window > header .pet-profile:has(+ .topic-switch) {
+  padding: 0;
+  flex: none;
+}
+.assistant-window > header .pet-profile:has(+ .topic-switch) .egret {
+  margin-right: 2px;
+}
+.topic-switch {
+  flex: 0 1 auto;
+  gap: 5px;
+  padding-inline: 5px;
+}
+.topic-switch[aria-expanded="true"] > svg {
+  transform: rotate(180deg);
+}
+.assistant-window[data-touch] .ai-access label {
+  min-height: 34px;
+}
+.assistant-window[data-touch] .ai-access fieldset {
+  gap: 2px;
+}
+.assistant-window[data-touch] .ai-access .chips {
+  margin-bottom: 5px;
+}
+.assistant-window[data-touch] .ai-access[open] {
+  max-height: min(350px, max(115px, calc(100% - 206px)));
+}
+.assistant-window[data-touch]:has(> .ai-access[open]) .conversation {
+  min-height: 0;
+}
 /* In landscape an IME can leave barely 120 CSS pixels. Put the draft
    next to the conversation so both stay usable without scrolling a form. */
-@media (min-width: 500px) and (max-height: 320px) {
+@media (min-width: 500px) and (max-height: 420px) {
   .assistant-window[data-touch]:not([hidden]) {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(245px, 43%);
@@ -797,6 +870,8 @@
     min-width: 0;
     padding: 5px 12px;
   }
+  .assistant-window[data-touch] > header:has(+ .topics-panel),
+  .assistant-window[data-touch] > .follow-panel.topics-panel,
   .assistant-window[data-touch] > .wardrobe {
     grid-column: 1 / -1;
   }

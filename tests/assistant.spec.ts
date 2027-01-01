@@ -32,6 +32,13 @@ let model: Server;
 let endpoint = "";
 let projectId = "";
 let requests: Request[] = [];
+const gate = {
+  id: "fog-gate",
+  title: "雾门",
+  category: "world",
+  content:
+    "开门先点南灯。" + "🌫潮水涨落，".repeat(560) + "雾门暗号是三声短笛。",
+};
 function tool(name: ToolCall["function"]["name"], args: unknown): ToolCall {
   return {
     type: "function",
@@ -50,7 +57,7 @@ test.beforeEach(async ({ page }) => {
       return;
     }
     let body = "";
-    for await (const part of req) body += part;
+    for await (const part of req.setEncoding("utf8")) body += part;
     const data = JSON.parse(body) as Request;
     requests.push(data);
     const q =
@@ -123,6 +130,29 @@ test.beforeEach(async ({ page }) => {
           }),
         ],
       };
+    if (q.includes("雾门暗号")) {
+      const blind = tool("propose_card", {
+        ...gate,
+        content: "只见一行就覆盖",
+      });
+      const calls =
+        steps === 0
+          ? [tool("find_materials", { query: "雾门暗号" }), blind]
+          : steps === 2
+            ? [blind]
+            : steps === 3
+              ? [tool("find_materials", { id: gate.id })]
+              : steps === 4
+                ? [
+                    tool("propose_card", {
+                      ...gate,
+                      content: gate.content + "遇风停用。",
+                    }),
+                  ]
+                : [];
+      if (calls.length)
+        message = { role: "assistant", content: null, tool_calls: calls };
+    }
     res
       .writeHead(200, { "Content-Type": "application/json" })
       .end(JSON.stringify({ choices: [{ message }] }));
@@ -181,12 +211,16 @@ test.afterEach(async () => {
   model.closeAllConnections();
   model.close();
 });
-async function configure(page: Page, tools = true) {
+async function configure(page: Page, tools = true, windowSize?: number) {
   await btn(page, "小鹭写作助手").click();
   await btn(page, "连接写作模型").click();
   await page.getByLabel("接口地址").fill(endpoint);
   await page.getByLabel("模型名称").fill("local-qa");
   await page.getByLabel("API 密钥").fill("test-session-key");
+  if (windowSize) {
+    await page.locator(".budget-settings summary").click();
+    await page.getByLabel("主模型上下文窗口").fill(String(windowSize));
+  }
   if (!tools) await page.getByRole("switch", { name: "工具调用" }).click();
   await btn(page, "保存并打开对话").click();
   await expect(page.getByLabel("问小鹭")).toBeFocused();
@@ -321,6 +355,36 @@ test("助手正文只在显式确认的位置插入，单次撤销且不增加�
   await btn(page, "改用当前光标").click();
   await btn(page, "插入正文").click();
   await expect(editor(page)).toContainText("我先改了。她收起了船桨。");
+});
+test("收起后仍能对照提问时的选文，相同范围的等长改稿也要重新确认", async ({
+  page,
+}) => {
+  await configure(page);
+  await btn(page, "收起小鹭").click();
+  await expect(editor(page)).toBeFocused();
+  await page.keyboard.press("Control+End");
+  await page.keyboard.press("Shift+Home");
+  await page.keyboard.press("Alt+a");
+  await ask(page, "请续写一句");
+  await expect(btn(page, "替换选中正文")).toBeVisible();
+  expect(JSON.stringify(requests)).not.toMatch(/阿照上船|不能发送的秘密/);
+  await btn(page, "收起小鹭").click();
+  await expect(editor(page)).toBeFocused();
+  await page.keyboard.insertText("小禾上岸。");
+  await page.keyboard.press("Shift+Home");
+  await page.keyboard.press("Alt+a");
+  await page.locator(".proposal-old summary").click();
+  await expect(page.locator(".proposal-old p")).toHaveText("阿照上船。");
+  await btn(page, "替换选中正文").click();
+  await expect(page.locator(".toast")).toContainText("落笔处有变化");
+  await expect(editor(page)).toContainText("小禾上岸。");
+  await btn(page, "改用当前光标").click();
+  await expect(page.locator(".proposal-old p")).toHaveText("小禾上岸。");
+  await btn(page, "替换选中正文").click();
+  await expect(editor(page)).toContainText("她收起了船桨。");
+  await expect(editor(page)).toBeFocused();
+  await page.keyboard.press("Control+z");
+  await expect(editor(page)).toContainText("小禾上岸。");
 });
 test("把大纲建议写在所选原句下方，整段可撤销，助手来源与手写分开", async ({
   page,
@@ -506,6 +570,67 @@ test("先读再改人物，采纳前显示原文且不创建重名人物", async
   await expect(page.locator(".note-item")).toHaveCount(1);
   await expect(page.locator(".note-item")).toContainText("识得桐油");
 });
+test("长设定先给出关键词所在原句，同批或只读片段不能提议覆盖，读完后仍需采纳", async ({
+  page,
+}) => {
+  const p = await rpc(page, "book.open", { id: projectId });
+  await rpc(page, "manuscript.commit", {
+    id: projectId,
+    revision: p.revision,
+    session: "materials",
+    requestId: "long-gate",
+    steps: [
+      {
+        at: Date.now(),
+        op: {
+          type: "putCard",
+          card: { ...gate, chapter: p.doc.active, updatedAt: Date.now() },
+        },
+      },
+    ],
+  });
+  await page.reload();
+  await expect(editor(page)).toBeFocused();
+  await configure(page, true, 65536);
+  await page.locator(".ai-access summary").click();
+  await page.getByLabel("允许查本书素材").check();
+  await page.locator(".ai-access summary").click();
+  await ask(page, "查一下雾门暗号，补充遇风的设定");
+  await expect(page.locator(".ai-answer")).toBeVisible();
+  expect(requests).toHaveLength(5);
+  const replies = requests
+    .at(-1)!
+    .messages.filter((m) => m.role === "tool")
+    .map((m) => JSON.parse(m.content!));
+  expect(replies[0][0].content).toContain("雾门暗号是三声短笛");
+  expect(replies[0][0].content).not.toContain("开门先点南灯");
+  expect(Array.from(replies[0][0].content).length).toBeLessThanOrEqual(1800);
+  expect(replies[0][0].partial).toBe(true);
+  expect(replies[1].error).toBeTruthy();
+  expect(replies[2].error).toBeTruthy();
+  expect(replies[3][0].content).toBe(gate.content);
+  expect(replies[4].status).toContain("尚未写入");
+  await page.locator(".work-name").last().click();
+  await expect(page.locator(".work-detail")).toContainText(
+    "查阅设定 · 雾门 · 节选",
+  );
+  await expect(page.locator(".work-detail")).toContainText(
+    "查阅设定 · 雾门 · 已读完",
+  );
+  await expect(page.locator(".work-context")).toContainText("未带旧问答");
+  await expect(page.getByLabel("建议内容")).toHaveValue(
+    gate.content + "遇风停用。",
+  );
+  const saved = async () =>
+    (await rpc(page, "card.list", {})).find(
+      (c) => c.project === projectId && c.card.id === gate.id,
+    )!.card.content;
+  expect(await saved()).toEqual(gate.content);
+  await btn(page, "更新设定").click();
+  await expect(page.locator(".draft-result")).toContainText("已更新");
+  expect(await saved()).toEqual(gate.content + "遇风停用。");
+  expect(JSON.stringify(requests)).not.toContain("不能发送的秘密");
+});
 test("不支持工具的模型可普通对话，改变授权后不发送之前的对话", async ({
   page,
 }) => {
@@ -518,6 +643,8 @@ test("不支持工具的模型可普通对话，改变授权后不发送之前�
   await expect(page.locator(".ai-answer")).toBeVisible();
   expect(requests[0].tools).toBeUndefined();
   expect(JSON.stringify(requests[0])).not.toContain("不能发送");
+  await page.locator(".work-name").first().click();
+  await expect(page.locator(".work-context")).toContainText("光标附近");
   await btn(page, "不附文稿").click();
   await ask(page, "另一条消息");
   await expect(page.locator(".ai-answer")).toHaveCount(2);
@@ -673,7 +800,7 @@ test("收起再点头像，保持原对话、未发文字和正在读的那一�
   expect(requests).toHaveLength(7);
 });
 
-test("收起再开长对话，首轮草稿和完整问答都能找回，模型仍只带最近几轮", async ({
+test("收起再开长对话，窗口足够时同话题超过二十轮仍可找回第一问", async ({
   page,
 }) => {
   await configure(page);
@@ -701,8 +828,15 @@ test("收起再开长对话，首轮草稿和完整问答都能找回，模型�
   await expect(log.locator(".ai-answer")).toHaveCount(23);
   await expect(page.getByLabel("建议内容")).toHaveValue("改过但没采用的开篇");
   const last = JSON.stringify(requests.at(-1));
-  expect(last).not.toMatch(/第一问留着核对|改过但没采用的开篇/);
+  expect(last).toContain("第一问留着核对");
+  expect(last).not.toContain("改过但没采用的开篇");
   expect(last).toContain("第22处");
+  expect(
+    requests
+      .at(-1)!
+      .messages.filter((m) => m.role === "user")
+      .map((m) => m.content),
+  ).toEqual(questions);
 });
 
 test("从创作跟进或搭档造型收起，再打开能直接看见上一轮问答", async ({

@@ -1,3 +1,4 @@
+import { touchInput } from "../../../host/bridge";
 import {
   useImperativeHandle,
   type RefObject,
@@ -48,18 +49,26 @@ type Actions = {
   stop: (job: string) => void;
   retry?: (job: string) => void;
   answer?: (job: string, text: string) => void;
+  quote?: {
+    question: string;
+    answer?: string;
+    put: (source: string, label: "原问" | "答复") => void;
+  };
 };
 function JobLog({
   job,
+  topic,
   team,
   revoked,
   guide,
   stop,
   retry,
   answer,
+  quote,
   details,
 }: {
   job: JobView;
+  topic?: WorkView["topic"];
   team: boolean;
   revoked?: boolean;
   details?: ReactNode;
@@ -91,6 +100,7 @@ function JobLog({
           ? job.goal
           : stateLabel[state];
   const name = job.name;
+  const reply = job.answer ?? (!team || !job.role ? quote?.answer : undefined);
   const last = job.guides.at(-1);
   const more =
     job.uses.length || (team && job.role) || job.guides.length || job.count;
@@ -104,7 +114,12 @@ function JobLog({
           aria-expanded={open}
           aria-label={(open ? "收起" : "查看") + name + "过程"}
           disabled={!more}
-          onClick={() => set(!open)}
+          onClick={(e) => {
+            // WebKit doesn't always focus a clicked button. The log uses
+            // the focused disclosure as its reading position.
+            e.currentTarget.focus({ preventScroll: true });
+            set(!open);
+          }}
         >
           <Icon
             className={state === "running" ? "spin" : undefined}
@@ -159,6 +174,21 @@ function JobLog({
       </div>
       {open && (
         <div className="work-detail">
+          {topic && (
+            <p className="work-topic">
+              {topic.kind === "resume"
+                ? "接回旧话题"
+                : topic.kind === "new"
+                  ? "新话题"
+                  : topic.kind === "branch"
+                    ? "单项追问"
+                    : "延续话题"}{" "}
+              · {topic.title}
+              {topic.resumedFrom &&
+                " · 接续第" + topic.resumedFrom + "轮未完工作"}
+              {topic.modelChoice && " · 主模型参与判断"}
+            </p>
+          )}
           {team && job.role && job.goal !== job.name && <p>{job.goal}</p>}
           {job.guides.slice(0, -1).map((guide, i) => (
             <p key={i} className="guidance">
@@ -171,7 +201,69 @@ function JobLog({
               {step}
             </div>
           ))}
-          {job.count > 0 && <small>已发出 {job.count} 次模型请求</small>}
+          {job.context && (
+            <p className="work-context">
+              {job.count > 1 && "最近一次 · "}
+              {job.context.turns
+                ? "带入 " + job.context.turns + " 轮问答"
+                : job.context.quotedTurn
+                  ? "带入第 " + job.context.quotedTurn + " 轮原文节选"
+                  : job.context.facts || job.context.relatedTurn
+                    ? "以摘要接续"
+                    : job.context.pending
+                      ? "仅带入待办"
+                      : "未带旧问答"}
+              {job.context.relatedTurn &&
+                " · 补入第 " + job.context.relatedTurn + " 轮相关原文"}
+              {job.context.omitted > 0 &&
+                " · 整理 " + job.context.omitted + " 轮"}
+              {job.context.excerpt > 0 &&
+                (job.context.selection ? " · 选文 " : " · 光标附近 ") +
+                  job.context.excerpt +
+                  " 字"}
+            </p>
+          )}
+          {job.context && (
+            <p className="work-budget">
+              约 {job.context.input} / {job.context.window} token · 预留{" "}
+              {job.context.reply}
+              <br />
+              {job.context.encoding === "bytes"
+                ? "字节估算"
+                : job.context.encoding}
+              {job.context.estimatedWindow && " · 窗口待确认"}
+              {job.context.facts > 0 && " · " + job.context.facts + " 条摘要"}
+              {job.context.pending > 0 &&
+                " · " + job.context.pending + " 条待办"}
+            </p>
+          )}
+          {job.count > 0 && (
+            <div className="work-sources">
+              <small>已发出 {job.count} 次模型请求</small>
+              {state === "done" && quote && (
+                <>
+                  <button
+                    type="button"
+                    className="work-action"
+                    title="把原来的问题放进输入框"
+                    onClick={() => quote.put(quote.question, "原问")}
+                  >
+                    引用原问
+                  </button>
+                  {reply && (
+                    <button
+                      type="button"
+                      className="work-action"
+                      title="把这项答复放进输入框"
+                      onClick={() => quote.put(reply, "答复")}
+                    >
+                      引用答复
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
+          )}
         </div>
       )}
       {last && (
@@ -249,6 +341,7 @@ export function WorkLog({
         <JobLog
           key={job.id}
           job={job}
+          topic={work.topic}
           team={team}
           revoked={work.revoked}
           details={team && job.role && job.answer ? details?.(job) : undefined}
@@ -564,9 +657,8 @@ export function RoutePicker({
         <div className="work-pop routing-list">
           {choose && (
             <small className="route-hint">
-              {stopping
-                ? "选好要停止的任务，再按回车"
-                : "选好要补充的对象，再按回车"}
+              {(stopping ? "选好要停止的任务" : "选好要补充的对象") +
+                (touchInput ? "，再点发送" : "，再按回车")}
             </small>
           )}
           {active.map((a) => (

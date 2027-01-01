@@ -60,6 +60,14 @@ export class Ledger {
       if (fresh || !this.snapshot.ready) await this.load();
       return this.snapshot;
     });
+  // Repeating an existing commitment links the same entry, including
+  // its subsequent edits or status changes, instead of making a copy.
+  references(texts: string[]) {
+    const requested = new Set(texts.map((s) => normal(cleanItem(s))));
+    return this.snapshot.items
+      .filter((i) => i.status !== "done" && requested.has(normal(i.text)))
+      .map((i) => i.id);
+  }
   private commit<T>(
     edit: (
       items: FollowItem[],

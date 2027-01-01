@@ -31,7 +31,7 @@ pub(crate) fn init(db: &mut Connection) -> Result<()> {
     let version: i64 = tx.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     match version {
         0 => tx.execute_batch(include_str!("schema.sql"))?,
-        1..=5 => (),
+        1..=7 => (),
         _ => {
             return Err(Fault::new(
                 "schema",
@@ -51,6 +51,15 @@ pub(crate) fn init(db: &mut Connection) -> Result<()> {
     }
     if version < 5 {
         tx.execute_batch(include_str!("migration_5.sql"))?;
+    }
+    if version < 6 {
+        tx.execute_batch(include_str!("migration_6.sql"))?;
+    }
+    if version < 7 {
+        tx.execute_batch(include_str!("migration_7.sql"))?;
+        if version == 6 {
+            crate::topics::index_existing(&tx)?;
+        }
     }
     tx.commit()?;
     Ok(())
@@ -89,27 +98,36 @@ pub fn list(db: &Connection) -> Result<Vec<Summary>> {
     rows.map(|raw| Ok(serde_json::from_str(&raw?)?)).collect()
 }
 pub(crate) fn get_body(db: &Connection, id: &str, chapter: &str) -> Result<String> {
-    db.query_row(
-        "SELECT body FROM bodies WHERE project=?1 AND chapter=?2",
-        [id, chapter],
-        |r| r.get(0),
-    )
-    .optional()?
-    .ok_or_else(|| Fault::missing("章节"))
+    db.prepare_cached("SELECT body FROM bodies WHERE project=?1 AND chapter=?2")?
+        .query_row([id, chapter], |r| r.get(0))
+        .optional()?
+        .ok_or_else(|| Fault::missing("章节"))
 }
+
 fn put_body(db: &Connection, id: &str, chapter: &str, body: &str) -> Result<()> {
-    db.execute(
+    db.prepare_cached(
         "INSERT INTO bodies(project,chapter,body) VALUES (?1,?2,?3)
         ON CONFLICT(project,chapter) DO UPDATE SET body=excluded.body",
-        [id, chapter, body],
-    )?;
+    )?
+    .execute([id, chapter, body])?;
     Ok(())
 }
-pub fn read(db: &Connection, req: Read) -> Result<Body> {
-    let p = version(db, &req.id, req.revision)?;
+// save() writes data and summary atomically. A single-chapter read needs only
+// the revision, not every chapter title and card in the manuscript. Require a
+// transaction so a concurrent WAL writer cannot split the check and the read.
+pub fn read(db: &rusqlite::Transaction<'_>, req: Read) -> Result<Body> {
+    let raw: String = db
+        .prepare_cached("SELECT summary FROM projects WHERE id=?1")?
+        .query_row([&req.id], |r| r.get(0))
+        .optional()?
+        .ok_or_else(|| Fault::missing("作品"))?;
+    let summary: Summary = serde_json::from_str(&raw)?;
+    if summary.revision != req.revision || summary.id != req.id {
+        return Err(Fault::conflict());
+    }
     Ok(Body {
         body: get_body(db, &req.id, &req.chapter)?,
-        revision: p.revision,
+        revision: summary.revision,
     })
 }
 pub fn snapshot(db: &Connection, doc: &Document) -> Result<Snapshot> {
@@ -134,40 +152,29 @@ pub(crate) fn insert(
     updated_at: u64,
 ) -> Result<Project> {
     reducer::validate_details(&input.details)?;
-    let mut doc = Document {
-        id,
-        details: input.details,
-        chapters: vec![],
-        cards: vec![],
-        active: String::new(),
-        origin: input.origin,
-    };
-    let mut buffers = Buffers::new();
     check(
         !input.chapters.is_empty() && input.chapters.len() <= reducer::MAX_CHAPTERS,
         "请提供 1 至 10000 个章节。",
     )?;
+    let mut doc = Document {
+        id,
+        details: input.details,
+        chapters: Vec::with_capacity(input.chapters.len()),
+        cards: vec![],
+        active: String::new(),
+        origin: input.origin,
+    };
+    // Imported chapters are already complete. Reuse the original strings
+    // and check IDs in the body index instead of rescanning the directory.
+    let mut bodies = BTreeMap::new();
     for c in input.chapters {
         let id = uid();
-        reducer::apply(
-            &mut doc,
-            &mut buffers,
-            &Op::Add {
-                id,
-                title: c.title,
-                body: c.body,
-                after: None,
-            },
-        )?;
+        doc.chapters
+            .push(reducer::new_chapter(id.clone(), c.title, &c.body)?);
+        check(bodies.insert(id, c.body).is_none(), "章节编号无效或重复。")?;
     }
     doc.active.clone_from(&doc.chapters[0].id);
-    persist_new(
-        db,
-        doc,
-        buffers.into_iter().map(|(id, buf)| (id, buf.to_string())),
-        updated_at,
-        input.recording,
-    )
+    persist_new(db, doc, bodies, updated_at, input.recording)
 }
 
 fn persist_new(

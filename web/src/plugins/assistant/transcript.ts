@@ -9,7 +9,7 @@ export type Transcript = {
 export type Delivery = Transcript & { after?: number };
 
 // Project only information meant for the second window. In particular
-// place.doc, character excerpts and the editable proposals stay in the writer.
+// local selection snapshots, character excerpts and editable proposals stay in the writer.
 function project(t: SourceTurn): MessageView {
   return {
     id: t.id,

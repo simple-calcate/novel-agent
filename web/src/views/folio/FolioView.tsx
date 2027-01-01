@@ -10,6 +10,7 @@ import {
   Settings,
 } from "lucide-react";
 import { type Props, useStudio } from "../../host/studio";
+import { touchInput } from "../../host/bridge";
 import { IconButton, Logo, SearchControl, ThemeButton } from "../../shared/ui";
 import { destinations, WorkspacePage } from "../../shared/Workspace";
 import {
@@ -34,7 +35,7 @@ export default function FolioView({ studio }: Props) {
           <ReadingHeader studio={studio} />
         ) : (
           !focus && (
-            <header className="folio-header">
+            <header className="folio-header" data-writing="toolbar">
               <button
                 className="to-library"
                 onClick={() => void studio.go("library")}
@@ -43,10 +44,7 @@ export default function FolioView({ studio }: Props) {
                 作品
               </button>
               <span className="divider" />
-              <button
-                className="folio-chapters"
-                onClick={() => studio.togglePanel("chapters")}
-              >
+              <button className="folio-chapters" onClick={studio.toggleCatalog}>
                 <ListIcon size={18} />
                 <span>{project.doc.details.title}</span>
               </button>
@@ -75,25 +73,27 @@ export default function FolioView({ studio }: Props) {
         ) : (
           <>
             <SideTools studio={studio} drawer />
-            <div className="folio-bar">
-              <EditingTools studio={studio} />
-              <span className="divider" />
-              <IconButton
-                icon={BookOpen}
-                label="章节目录"
-                onClick={() => studio.togglePanel("chapters")}
-              />
-              <IconButton
-                icon={Lightbulb}
-                label="作品素材"
-                onClick={() => studio.togglePanel("cards")}
-              />
-              <IconButton
-                icon={History}
-                label="创作轨迹"
-                onClick={() => studio.togglePanel("history")}
-              />
-            </div>
+            {!touchInput && (
+              <div className="folio-bar" data-writing="toolbar">
+                <EditingTools studio={studio} />
+                <span className="divider" />
+                <IconButton
+                  icon={BookOpen}
+                  label="章节目录"
+                  onClick={studio.toggleCatalog}
+                />
+                <IconButton
+                  icon={Lightbulb}
+                  label="作品素材"
+                  onClick={() => studio.togglePanel("cards")}
+                />
+                <IconButton
+                  icon={History}
+                  label="创作轨迹"
+                  onClick={() => studio.togglePanel("history")}
+                />
+              </div>
+            )}
             <WriterStatus studio={studio} />
           </>
         )}

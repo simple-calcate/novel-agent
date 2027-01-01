@@ -456,17 +456,39 @@ textarea.field {
 .search-dialog {
   width: min(590px, calc(100vw - 30px));
 }
+.search-dialog[open] {
+  --search-top: min(13dvh, 122px);
+  margin-block: var(--search-top) auto;
+  max-height: calc(100dvh - var(--search-top) - 12px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.search-dialog > header,
+.search-input {
+  flex: none;
+}
+.search-dialog .dialog-body {
+  min-height: 0;
+}
 .search-input {
   display: flex;
   align-items: center;
   gap: 12px;
-  border: 1px solid var(--quiet);
+  border: 1px solid var(--edge);
   border-radius: 9px;
   padding: 10px 14px;
   color: var(--muted);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--quiet) 10%, transparent);
+}
+.search-input:focus-within {
+  border-color: var(--quiet);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--quiet) 12%, transparent);
+}
+.search-input input:focus-visible {
+  outline: none;
 }
 .search-input input {
+  min-width: 0;
   outline: none;
   border: 0;
   background: none;
@@ -477,6 +499,23 @@ textarea.field {
 .search-hits {
   max-height: 50dvh;
   overflow: auto;
+  overscroll-behavior: contain;
+}
+.search-hits .empty {
+  padding-block: min(5dvh, 38px);
+}
+.search-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+.search-error p {
+  margin: 0;
+}
+.search-error .btn {
+  flex: none;
 }
 .hit {
   width: 100%;
@@ -507,6 +546,91 @@ textarea.field {
 }
 .hit small {
   margin-top: 5px;
+}
+.hit :is(strong, small):has(mark) {
+  display: flex;
+  align-items: baseline;
+}
+.hit :is(strong, small) > bdi,
+.hit mark {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hit .hit-context {
+  /* Put the ellipsis at the far end and keep the words next to the match. */
+  max-width: 42%;
+}
+.hit mark {
+  flex: none;
+  max-width: 100%;
+  color: var(--ink);
+  background: color-mix(in srgb, #d9ac53 34%, transparent);
+  border-radius: 3px;
+}
+@media (max-height: 360px) {
+  .search-dialog[open] {
+    --search-top: 5px;
+    max-height: calc(100dvh - 10px);
+    border-radius: 11px;
+  }
+  .search-dialog[open] > header {
+    position: absolute;
+    inset: 6px 9px auto auto;
+    padding: 0;
+    gap: 0;
+    background: transparent;
+  }
+  .search-dialog > header h2 {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .search-dialog .dialog-body {
+    padding: 7px 10px;
+    gap: 6px;
+  }
+  .search-input {
+    padding: 5px 10px;
+    min-height: 36px;
+    margin-right: 40px;
+  }
+  .search-hits {
+    max-height: none;
+  }
+  .search-hits .menu-label,
+  .search-hits .empty svg {
+    display: none;
+  }
+  .search-hits .empty {
+    padding: 4px;
+    gap: 4px;
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+  .search-hits .empty p {
+    margin: 0;
+  }
+  .hit {
+    min-height: 42px;
+    padding: 7px;
+    gap: 9px;
+  }
+  .hit span:has(small) {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    align-items: center;
+    gap: 10px;
+  }
+  .hit small {
+    margin-top: 0;
+  }
+}
+@media (max-height: 360px) and (max-width: 520px) {
+  .hit span:has(small) {
+    display: block;
+  }
 }
 .guide-art {
   height: 140px;

@@ -2,6 +2,7 @@ import {
   useEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type MouseEvent,
   type PointerEvent,
 } from "react";
@@ -17,21 +18,36 @@ import {
   X,
 } from "lucide-react";
 import { receive, type Delivery } from "./transcript";
-import { useLogPosition } from "./useLogPosition";
+import { useComposerInput, useLogPosition } from "./useLogPosition";
 import { control, observe, type ConversationView } from "./floating";
 import { Avatar } from "./portrait/Avatar";
 import { original, same } from "./portrait/profile";
 import { Fitting } from "./portrait/Fitting";
 import { TaskTray, WorkLog, RoutePicker } from "./agents/Work";
+import { withQuote, quoteTooLong } from "./agents/history";
 import { destination, type Target } from "./agents/routing";
-import type { Mode } from "./agents/plan";
+import { untargetedMode, type Mode } from "./agents/plan";
 import { newId } from "../../host/queue";
 import "./float.css";
 import "./follow/follow.css";
 import { followIntent } from "./follow/intent";
 
+// The native "open" command can finish before WebKit has left the 76 px
+// icon frame. Measuring chat rows there wraps text at just a few characters,
+// then the first resize overwrites both the bookmark and a reader's scroll.
+// Allow for pixel rounding at fractional desktop scale factors.
+function hasChatSpace() {
+  return window.innerWidth > 80 && window.innerHeight > 80;
+}
+function watchFrame(notify: () => void) {
+  window.addEventListener("resize", notify);
+  return () => window.removeEventListener("resize", notify);
+}
+
 function FloatView() {
-  const [expanded, expand] = useState(false);
+  const [requested, expand] = useState(false);
+  const ready = useSyncExternalStore(watchFrame, hasChatSpace);
+  const expanded = requested && ready;
   const [state, apply] = useState<ConversationView>();
   const [text, write] = useState("");
   const [editing, edit] = useState("");
@@ -49,7 +65,7 @@ function FloatView() {
   };
   const base = state?.turns.find((t) => t.id === editing)?.offer;
   const [error, fail] = useState("");
-  const input = useRef<HTMLTextAreaElement>(null);
+  const input = useComposerInput(expanded);
   const { log, latest, away, reveal } = useLogPosition(
     expanded,
     state?.turns,
@@ -75,10 +91,11 @@ function FloatView() {
           return;
         }
         if (previous.current?.session !== view.session) {
-          if (previous.current?.conversation !== view.conversation) write("");
+          const changed = previous.current?.conversation !== view.conversation;
+          if (changed) write("");
           edit("");
           inflight.current = undefined;
-          setMode("auto");
+          setMode(changed ? "auto" : untargetedMode);
           direct(undefined);
           fail("");
         }
@@ -305,6 +322,24 @@ function FloatView() {
             {t.work && (
               <WorkLog
                 work={t.work}
+                quote={
+                  locked
+                    ? undefined
+                    : {
+                        question: t.question,
+                        answer: t.answer,
+                        put: (source, label) => {
+                          const value = withQuote(text, source, label);
+                          if (!value) return fail(quoteTooLong);
+                          fail("");
+                          direct(undefined);
+                          edit("");
+                          setMode("talk");
+                          write(value);
+                          input.current?.focus({ preventScroll: true });
+                        },
+                      }
+                }
                 guide={(job) =>
                   locked ? change(false, true, t.id) : guide(job)
                 }

@@ -1,12 +1,9 @@
-import { lazy, Suspense } from "react";
+import { Publication } from "../plugins/publish/entry";
 import { type Props, useStudio } from "../host/studio";
 import { AllCards, HistoryPage } from "./Notebook";
 import { Library } from "./Library";
 
-const GrowthPage = lazy(() =>
-  import("./Growth").then(({ GrowthPage }) => ({ default: GrowthPage })),
-);
-const Publication = lazy(() => import("../plugins/publish/Publication"));
+import { GrowthPage } from "./Growth";
 
 export const destinations = [
   { id: "library", name: "我的书房", short: "书房" },
@@ -23,15 +20,7 @@ export function WorkspacePage({
   const { page } = useStudio(studio);
   if (page === "cards") return <AllCards studio={studio} />;
   if (page === "history") return <HistoryPage studio={studio} />;
-  if (page === "growth" || page === "publish")
-    return (
-      <Suspense fallback={<p role="status">正在读取…</p>}>
-        {page === "growth" ? (
-          <GrowthPage studio={studio} />
-        ) : (
-          <Publication studio={studio} />
-        )}
-      </Suspense>
-    );
+  if (page === "growth") return <GrowthPage studio={studio} />;
+  if (page === "publish") return <Publication studio={studio} />;
   return <Library studio={studio} compact={compact} />;
 }

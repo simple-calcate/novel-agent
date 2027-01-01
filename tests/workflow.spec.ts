@@ -792,3 +792,170 @@ test("训练候选先预览再单独导出，默认排除想法和示例，导�
     changes: [{ from: 5, prefix: "风从岸边来", inserted: "。" }],
   });
 });
+test("切章回执丢失后按原请求重试，本地编辑与目录保持一致", async ({ page }) => {
+  const title = "听潮重试";
+  await create(page, title);
+  await editor(page).focus();
+  await page.keyboard.insertText("潮水。");
+  await page.keyboard.press("Control+Enter");
+  await page.keyboard.insertText("风声。");
+  await saved(page);
+  const requests: string[] = [];
+  let opens = 0;
+  page.on("request", (r) => {
+    if (r.url().endsWith("/book.open")) opens++;
+  });
+  await page.route("**/api/v1/manuscript.commit", async (route) => {
+    const batch = route
+      .request()
+      .postDataJSON() as Methods["manuscript.commit"][0];
+    if (batch.steps.some((s) => s.op.type === "visit")) {
+      requests.push(batch.requestId);
+      if (requests.length === 1) {
+        expect((await route.fetch()).ok()).toBeTruthy();
+        return route.abort("failed");
+      }
+    }
+    await route.continue();
+  });
+  await button(page, "切换目录").click();
+  await editor(page).focus();
+  await page.keyboard.insertText("归舟。");
+  await page
+    .locator('.chapter-row[aria-posinset="1"]>button:first-child')
+    .click();
+  await button(page, "重试保存").click();
+  await expect(editor(page)).toHaveText("潮水。");
+  await expect(page.locator(".chapter-row.current")).toHaveAttribute(
+    "aria-posinset",
+    "1",
+  );
+  expect(requests).toHaveLength(2);
+  expect(requests[1]).toBe(requests[0]);
+  const events = await data(page, title);
+  expect(
+    events.filter(
+      (e) => e.payload.type === "action" && e.payload.step.op.type === "visit",
+    ),
+  ).toHaveLength(1);
+  await page
+    .locator('.chapter-row[aria-posinset="2"]>button:first-child')
+    .click();
+  await expect(editor(page)).toHaveText("风声。归舟。");
+  expect(opens).toBe(0);
+  await page.keyboard.press("Control+z");
+  await expect(editor(page)).toHaveText("风声。");
+});
+
+test("另一窗口在切章提交与读正文之间改稿，停止切换并保留两边内容", async ({
+  page,
+}) => {
+  const title = "并发读正文";
+  await create(page, title);
+  await editor(page).focus();
+  await page.keyboard.insertText("烟雨。");
+  await page.keyboard.press("Control+Enter");
+  await page.keyboard.insertText("在船上。");
+  await saved(page);
+  await page.route(
+    "**/api/v1/chapter.read",
+    async (route) => {
+      const { id, chapter, revision } = route
+        .request()
+        .postDataJSON() as Methods["chapter.read"][0];
+      await rpc(page, "manuscript.commit", {
+        id,
+        revision,
+        session: "other",
+        requestId: "other-edit",
+        steps: [
+          {
+            at: Date.now(),
+            op: {
+              type: "edit",
+              chapter,
+              via: "typing",
+              before: { anchor: 0, head: 0 },
+              after: { anchor: 2, head: 2 },
+              changes: [{ from: 0, removed: "", inserted: "山中" }],
+            },
+          },
+        ],
+      });
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  await button(page, "切换目录").click();
+  await page
+    .locator('.chapter-row[aria-posinset="1"]>button:first-child')
+    .click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("其他窗口又更新了作品");
+  await expect(page.locator(".cm-content")).toHaveText("在船上。");
+  await dialog.getByRole("button", { name: "返回书房" }).click();
+  await page.locator(".shelf-toggle").click();
+  await button(page, "打开《" + title + "》").click();
+  await expect(editor(page)).toHaveText("山中烟雨。");
+  const book = await getBook(page, title);
+  const snapshot = await rpc(page, "book.snapshot", {
+    id: book.id,
+    revision: book.revision,
+  });
+  expect(Object.values(snapshot.bodies)).toContain("在船上。");
+});
+
+test("重开同一作品，上一轮迟到的注释不能覆盖新的人物定义", async ({ page }) => {
+  const title = "两度归舟";
+  await create(page, title);
+  await editor(page).focus();
+  await page.keyboard.insertText("// @旧人：船夫");
+  await page.keyboard.press("Control+Enter");
+  await page.keyboard.insertText("旧人在等新人。");
+  await saved(page);
+  await button(page, "返回书房").click();
+  const { id } = await getBook(page, title);
+  const open = async () => {
+    await page.locator(".shelf-toggle").click();
+    await button(page, "打开《" + title + "》").click();
+    await expect(editor(page)).toHaveText("旧人在等新人。");
+  };
+  const held: Array<() => Promise<void>> = [];
+  await page.route("**/api/v1/manuscript.notes", async (route) => {
+    const response = await route.fetch();
+    held.push(() => route.fulfill({ response }));
+  });
+  await open();
+  await expect.poll(() => held.length).toBe(1);
+  await button(page, "返回书房").click();
+  await expect(page.locator(".shelf-toggle")).toBeVisible();
+  const p = await rpc(page, "book.open", { id });
+  await rpc(page, "manuscript.commit", {
+    id,
+    revision: p.revision,
+    session: "other",
+    requestId: "person-change",
+    steps: [
+      {
+        at: Date.now(),
+        op: {
+          type: "edit",
+          chapter: p.doc.chapters[0].id,
+          via: "replace",
+          before: { anchor: 4, head: 6 },
+          after: { anchor: 6, head: 6 },
+          changes: [{ from: 4, removed: "旧人", inserted: "新人" }],
+        },
+      },
+    ],
+  });
+  await open();
+  await expect.poll(() => held.length).toBe(2);
+  for (const release of held) {
+    const received = page.waitForResponse("**/api/v1/manuscript.notes");
+    await release();
+    await (await received).finished();
+  }
+  await expect(page.locator(".cm-reference")).toHaveText(["新人"]);
+  await expect(page.getByText(/跨章引用暂时不可用/)).toHaveCount(0);
+});

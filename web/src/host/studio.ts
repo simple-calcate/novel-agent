@@ -1,5 +1,8 @@
-import { type ComponentType, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
+import type { Frontend } from "./views";
+export type { Frontend } from "./views";
 import type { WritingBuffer } from "../editor/buffer";
+import { Updates } from "./updates";
 import { WritingRhythm } from "../editor/rhythm";
 import {
   defaultRhythm,
@@ -20,6 +23,7 @@ import type {
   HistoryFilter,
   Hit,
   Margin,
+  Methods,
   InitialChapter,
   Op,
   Project,
@@ -35,6 +39,7 @@ import {
   call,
   explain,
   android,
+  touchInput,
   desktop,
   transport,
   saveText,
@@ -57,6 +62,12 @@ import { display, type Bindings, type Command } from "./shortcuts";
 import { definition, visibleSource } from "../editor/notation";
 import { clearArt } from "./artwork";
 import { Positions } from "./positions";
+import {
+  acknowledged,
+  activeChapter,
+  committedChange,
+  visited,
+} from "./manuscript";
 
 export type Page =
   | "library"
@@ -87,10 +98,10 @@ export type Preferences = RhythmOptions & {
   writingHint: boolean;
   paragraphMode: "think" | "write";
   shortcuts: Bindings;
+  touchTools?: string[];
   assistantHidden: boolean;
 };
-const defaults: Preferences = {
-  view: "lake",
+const defaults: Omit<Preferences, "view"> = {
   theme: "paper",
   font: "serif",
   size: 18,
@@ -109,14 +120,6 @@ const defaults: Preferences = {
   assistantHidden: false,
   ...defaultRhythm,
 };
-export interface Frontend {
-  Options?: ComponentType<Props>;
-  id: string;
-  name: string;
-  description: string;
-  api: number;
-  requires: readonly string[];
-}
 type Panel = "cards" | "history" | "chapters" | "none";
 export type BookRef = Summary | Project;
 export function bookVersion(book: BookRef): Version {
@@ -149,7 +152,7 @@ type Form =
     }
   | {
       type: "settings";
-      tab?: "writing" | "interface" | "system" | "keys" | "assistant";
+      tab?: "writing" | "interface" | "system" | "keys" | "assistant" | "about";
     }
   | { type: "publish" }
   | { type: "search" | "guide" | "checkpoint" | "recovery" | "help" | "growth" }
@@ -181,6 +184,8 @@ export interface UiState {
   materialSearch?: { text: string };
 }
 const saved: Status = { state: "saved", message: "", durable: true };
+const loadWritingBuffer = () => import("../editor/buffer");
+
 export class Studio {
   private listeners = new Set<() => void>();
   private bookCleanup = new Set<(id: string) => void>();
@@ -200,6 +205,7 @@ export class Studio {
   private session = newId();
   private editor?: WritingBuffer;
   readonly rhythm = new WritingRhythm();
+  readonly updates = new Updates();
   private readonly positions: Positions;
   get buffer(): WritingBuffer {
     if (!this.editor) throw Error("尚未打开作品。");
@@ -207,16 +213,21 @@ export class Studio {
   }
   readonly boot: Boot;
   readonly views: readonly Frontend[];
+  private readonly methods: ReadonlySet<string>;
+  supports(...required: readonly (keyof Methods)[]) {
+    return required.every((method) => this.methods.has(method));
+  }
   readonly key: string;
   readonly prefKey: string;
   private closing = false;
   constructor(boot: Boot, views: readonly Frontend[], books: Summary[]) {
     this.boot = boot;
+    this.methods = new Set(boot.plan.modules.flatMap((m) => m.methods));
     this.views = views;
     this.positions = new Positions(boot.workspace, localStorage);
     this.key = draftKey(boot.workspace, this.session);
     this.prefKey = "yanzhou:preferences:" + boot.workspace;
-    let prefs = { ...defaults };
+    let prefs = { ...defaults, view: views[0].id };
     try {
       prefs = {
         ...prefs,
@@ -307,12 +318,12 @@ export class Studio {
     return key ? title + " (" + key + ")" : title;
   }
   keyLabel(id: Command) {
-    return android ? "" : display(this.state.prefs.shortcuts, id);
+    return touchInput ? "" : display(this.state.prefs.shortcuts, id);
   }
   private growthTimer?: ReturnType<typeof setTimeout>;
   private growthRequest = 0;
   async refreshGrowth() {
-    if (this.get().savingGrowth) return;
+    if (!this.supports("growth.summary") || this.get().savingGrowth) return;
     const serial = ++this.growthRequest;
     try {
       const growth = await call("growth.summary", {});
@@ -341,11 +352,18 @@ export class Studio {
       next.setHours(24, 0, 1, 0);
       setTimeout(midnight, Math.max(1000, next.getTime() - Date.now()));
     };
-    midnight();
-    document.addEventListener("visibilitychange", () => {
-      if (!document.hidden) void this.refreshGrowth();
-    });
-    if (this.state.modal || !this.state.prefs.continueWriting) return;
+    if (this.supports("growth.summary")) {
+      midnight();
+      document.addEventListener("visibilitychange", () => {
+        if (!document.hidden) void this.refreshGrowth();
+      });
+    }
+    if (
+      this.state.modal ||
+      !this.state.prefs.continueWriting ||
+      !this.currentView.requires.includes("manuscript.commit")
+    )
+      return;
     const last = this.lastBook();
     if (last) await this.open(last.id);
     else await this.blank();
@@ -449,6 +467,13 @@ export class Studio {
   preferences(patch: Partial<Preferences>) {
     const prefs = { ...this.state.prefs, ...patch };
     if (
+      prefs.view !== this.state.prefs.view &&
+      !this.views.some((v) => v.id === prefs.view)
+    ) {
+      this.toast("这套界面未注册，已保留当前界面。", true);
+      return;
+    }
+    if (
       patch.recordNewBooks !== undefined &&
       this.state.project?.revision === 0 &&
       !this.dirty
@@ -475,19 +500,36 @@ export class Studio {
       this.toast("无法保存偏好设置。", true);
     }
   }
+  get currentView() {
+    return (
+      this.views.find((v) => v.id === this.state.prefs.view) ?? this.views[0]
+    );
+  }
+  toggleCatalog = () => {
+    if (
+      this.currentView.catalog === "drawer" ||
+      matchMedia("(max-width: 830px)").matches
+    )
+      this.togglePanel("chapters");
+    else this.preferences({ sidebar: !this.state.prefs.sidebar });
+  };
   // The shortcut is reversible. A specific choice in settings replaces the pair.
   alternateView() {
     const { view, alternateView } = this.state.prefs;
     const others = this.views.filter((v) => v.id !== view);
     return (
-      others.find((v) => v.id === alternateView) ??
-      others.find((v) => v.id === "lake") ??
-      others[0] ??
-      this.views[0]
+      others.find((v) => v.id === alternateView) ?? others[0] ?? this.views[0]
     );
   }
   switchView(id?: string) {
-    const view = this.views.find((v) => v.id === id) ?? this.alternateView();
+    const view =
+      id === undefined
+        ? this.alternateView()
+        : this.views.find((v) => v.id === id);
+    if (!view) {
+      this.toast("这套界面未注册，已保留当前界面。", true);
+      return;
+    }
     const previous = this.state.prefs.view;
     if (view.id !== previous)
       this.preferences({ view: view.id, alternateView: previous });
@@ -545,34 +587,15 @@ export class Studio {
       return;
     }
     if (!p.revision) this.rememberBook({ ...p, revision: ack.revision });
-    if (Object.keys(ack.words).length && !this.growthTimer) {
+    const counted = Object.keys(ack.words).length > 0;
+    if (counted && !this.growthTimer) {
       this.growthTimer = setTimeout(() => {
         this.growthTimer = undefined;
         void this.refreshGrowth();
       }, 600);
     }
-    const doc =
-      Object.keys(ack.words).length === 0
-        ? p.doc
-        : {
-            ...p.doc,
-            chapters: p.doc.chapters.map((c) =>
-              Object.hasOwn(ack.words, c.id)
-                ? { ...c, words: ack.words[c.id] }
-                : c,
-            ),
-          };
-    this.update({
-      status,
-      project: {
-        ...p,
-        revision: ack.revision,
-        updatedAt: ack.updatedAt,
-        doc,
-      },
-    });
-    if (!this.pendingChange && !this.dirty && Object.keys(ack.words).length)
-      this.remember();
+    this.update({ status, project: acknowledged(p, ack) });
+    if (!this.pendingChange && !this.dirty && counted) this.remember();
   };
   private makeQueue(p: Project) {
     this.queue = new SaveQueue(
@@ -819,26 +842,37 @@ export class Studio {
     else if (intent === "create" || intent === "search")
       this.show({ type: intent });
   };
+  // Prepare only the module. No book request, editor, outbox or gesture
+  // exists until enter succeeds. An actual open reports any load failure.
+  prepareWriting = () => {
+    const { page, busy, modal, assistantOpen } = this.state;
+    if (
+      this.editor ||
+      page !== "library" ||
+      busy ||
+      modal ||
+      assistantOpen ||
+      document.hidden
+    )
+      return;
+    void loadWritingBuffer().catch(() => {});
+  };
   private async enter(p: Project, target?: string) {
     if (p.trashed) throw Error("请先恢复这部作品。");
     if (target && target !== p.doc.active) {
-      await this.direct(p, { type: "visit", chapter: target });
-      p = await call("book.open", { id: p.doc.id });
+      const ack = await this.direct(p, { type: "visit", chapter: target });
+      p = visited(acknowledged(p, ack), target);
     }
-    const c = p.doc.chapters.find((ch) => ch.id === p.doc.active)!;
-    const { body } = !p.revision
-      ? { body: "" }
-      : await call("chapter.read", {
-          ...bookVersion(p),
-          chapter: c.id,
-        });
-    if (!this.editor) {
-      const { WritingBuffer } = await import("../editor/buffer");
-      this.editor = new WritingBuffer(
-        (op) => this.enqueue(op),
-        (name, selection) => this.gesture(name, selection),
-      );
-    }
+    // Begin the editor download during the chapter read. Both must succeed
+    // before we replace the desk or install a queue for this book.
+    const [{ chapter: c, body }, { WritingBuffer }] = await Promise.all([
+      activeChapter(p),
+      loadWritingBuffer(),
+    ]);
+    this.editor ??= new WritingBuffer(
+      (op) => this.enqueue(op),
+      (name, selection) => this.gesture(name, selection),
+    );
     this.editor.paragraphMode = this.state.prefs.paragraphMode;
     this.editor.references.onJump = (note) => void this.study(note);
     this.editor.references.onCard = (card) => this.show({ type: "card", card });
@@ -871,15 +905,13 @@ export class Studio {
     this.gesture("open");
     this.rememberBook(p);
     if (p.revision) {
-      void call("manuscript.notes", { id: p.doc.id })
-        .then((result) => {
-          if (this.state.project?.doc.id === p.doc.id && this.editor)
-            this.editor.references.hydrate(result.notes, this.editor.view);
-        })
-        .catch((e) => {
-          if (this.state.project?.doc.id === p.doc.id)
-            this.toast("跨章引用暂时不可用。" + explain(e), true);
-        });
+      void this.editor.references
+        .hydrate(
+          call("manuscript.notes", { id: p.doc.id }),
+          p.revision,
+          this.editor.view,
+        )
+        .catch((e) => this.toast("跨章引用暂时不可用。" + explain(e), true));
     }
   }
   open = (
@@ -962,27 +994,18 @@ export class Studio {
   private async syncProject(op: Op) {
     const { project } = this.state;
     if (!project) return;
-    const id = project.doc.id,
-      prev = project.doc.active;
+    const id = project.doc.id;
     try {
-      const p = await call("book.open", { id });
-      if (p.revision !== this.queue?.data.revision) {
-        throw Error("操作已保存，其他窗口又更新了作品。请返回书房重新打开。");
-      }
-      if (p.doc.active !== prev) {
-        const c = p.doc.chapters.find((ch) => ch.id === p.doc.active)!;
-        const { body } = await call("chapter.read", {
-          ...bookVersion(p),
-          chapter: p.doc.active,
-        });
-        this.load(p, c, body);
-      } else {
+      const { next: p, page } = await committedChange(project, op);
+      if (this.pendingChange !== op || this.state.project !== project) return;
+      if (page) this.load(p, page.chapter, page.body);
+      else {
         this.buffer.references.configure(
           p.doc.cards,
           p.doc.chapters,
           this.boot.plan.contributions.snippets,
+          this.buffer.view,
         );
-        this.buffer.references.hydrate([], this.buffer.view);
       }
       if (op.type === "remove") {
         this.rhythm.removeChapter(op.chapter);
@@ -1610,6 +1633,30 @@ export class Studio {
     else if (this.rhythm.get().phase !== "ready") this.rhythm.wake();
     else if (page !== "library") await this.go("library");
     else await exit(0);
+  }
+  async saveForUpdate() {
+    this.editor?.finishComposition();
+    this.remember();
+    await this.flush();
+    if (
+      this.dirty ||
+      this.state.status.state === "error" ||
+      !this.state.status.durable
+    )
+      throw Error("稿件还未保存，已停止安装。请先检查保存状态。");
+    const writers = await busyDraftKeys();
+    if (
+      [...writers].some(
+        (key) => key?.startsWith("yanzhou:outbox:") && key !== this.key,
+      )
+    )
+      throw Error("还有其他写作窗口打开，请保存并关闭后重试。");
+    if (
+      recoveryEntries(this.boot.workspace, localStorage, this.key).some((d) =>
+        hasChanges(d.value),
+      )
+    )
+      throw Error("还有未保存的草稿，请在写作偏好中先处理草稿。");
   }
   async protectClose() {
     if (android) {

@@ -24,6 +24,7 @@ export type Anchor = {
   selection: Selection;
 };
 export type AssistantSearch = {
+  bookendsBefore?: string | null;
   id: string;
   includeNotes: boolean;
   query: string;
@@ -160,6 +161,7 @@ export type Excerpt =
       retrospective: boolean;
       seq: number;
     };
+export type ExchangeState = "running" | "waiting" | "paused" | "answered";
 export type Export = {
   after: number;
   id: string;
@@ -471,6 +473,8 @@ export type Read = {
   id: string;
   revision: number;
 };
+export type RecallKind =
+  "goal" | "person" | "place" | "event" | "rule" | "pending" | "proposal";
 export type Replay = {
   id: string;
   seq: number;
@@ -538,6 +542,100 @@ export type Tool =
   | "find_materials"
   | "propose_card"
   | "propose_prose";
+export type TopicCheckpoint = {
+  active?: string | null;
+  client: string;
+  exchange?: TopicExchange | null;
+  forget?: string | null;
+  generation: number;
+  head?: TopicHead | null;
+  id: string;
+  lane: string;
+  shared: boolean;
+};
+export type TopicDesk = {
+  active?: string | null;
+  client: string;
+  generation: number;
+  lane: string;
+  shared: boolean;
+  topics: Array<TopicHead>;
+};
+export type TopicExchange = {
+  answer: string;
+  id: string;
+  ordinal: number;
+  question: string;
+  state: ExchangeState;
+};
+export type TopicHead = {
+  id: string;
+  lane: string;
+  linked: Array<string>;
+  memories: Array<TopicMemory>;
+  state: TopicState;
+  tasks?: Array<TopicTask> | null;
+  title: string;
+  turns: number;
+  updatedAt: number;
+};
+export type TopicHit = {
+  memory: TopicMemory;
+  topic: string;
+};
+export type TopicMemory = {
+  kind: RecallKind;
+  ordinal: number;
+  text: string;
+};
+export type TopicMode = "talk" | "plan" | "work" | "merge";
+export type TopicPage = {
+  more: boolean;
+  turns: Array<TopicExchange>;
+};
+export type TopicRead = {
+  before?: number | null;
+  generation: number;
+  id: string;
+  topic: string;
+};
+export type TopicReceipt = {
+  generation: number;
+};
+export type TopicRole =
+  | "writing"
+  | "outline"
+  | "person"
+  | "time"
+  | "world"
+  | "check"
+  | "prose"
+  | "ideas";
+export type TopicSearch = {
+  client: string;
+  generation: number;
+  id: string;
+  lane: string;
+  topic?: string | null;
+  words: Array<string>;
+};
+export type TopicState = "open" | "waiting" | "paused" | "closed";
+export type TopicStep = {
+  goal: string;
+  role: TopicRole;
+};
+export type TopicTask = {
+  choices: Array<string>;
+  id: string;
+  jobs: Array<TopicStep>;
+  merge: boolean;
+  mode: TopicMode;
+  ordinal: number;
+  root: number;
+  series: boolean;
+  state: ExchangeState;
+  trail?: Array<number> | null;
+};
 export type TrainingPreview = {
   consultations: number;
   editSteps: number;
@@ -560,10 +658,14 @@ export type Version = {
   revision: number;
 };
 export interface Methods {
+  "assistant.checkpoint": [TopicCheckpoint, TopicReceipt];
   "assistant.followups": [Id, FollowList];
+  "assistant.lookup": [TopicSearch, Array<TopicHit>];
+  "assistant.recall": [TopicRead, TopicPage];
   "assistant.remember": [FollowCommit, FollowList];
   "assistant.search": [AssistantSearch, Array<Passage>];
   "assistant.tools": [Empty, Array<AssistantTool>];
+  "assistant.topics": [Id, TopicDesk];
   "book.create": [Create, Project];
   "book.desk": [Version, Desk];
   "book.erase": [Version, null];

@@ -154,6 +154,77 @@ it("rejects duplicate UIs and missing capabilities before rendering", () => {
     registerViews(plan, [{ ...view, requires: ["unknown"] }]),
   ).toThrow("缺少接口");
   expect(() => registerViews(plan, [{ ...view, api: 2 }])).toThrow("不兼容");
+  for (const patch of [
+    { priority: Infinity },
+    { priority: 0.5 },
+    { catalog: "invalid" },
+    { timeline: "invalid" },
+    { requires: ["book.list", "book.list"] },
+  ]) {
+    expect(() =>
+      registerViews(plan, [{ ...view, ...patch } as Presentation]),
+    ).toThrow("无效");
+  }
+  expect(() =>
+    registerViews({ ...plan, modules: [...plan.modules, ...plan.modules] }, [
+      view,
+    ]),
+  ).toThrow("重复");
+  expect(view.load).not.toHaveBeenCalled();
+});
+
+it("独立界面同时加载，按优先级和标识装配，报错顺序也保持一致", async () => {
+  const plan = { api: 1, modules: [{ methods: ["book.list"] }] } as Plan;
+  const view = (id: string, priority = 0): Presentation => ({
+    api: 1,
+    id,
+    name: id,
+    priority,
+    requires: ["book.list"],
+    description: "",
+    load: vi.fn(async () => ({ default: () => null })),
+  });
+  const primary = view("z-reader", 8);
+  const next = view("b-reader");
+  const first = view("a-reader");
+  let finish!: () => void;
+  const waiting = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  const slow = vi.fn(async () => {
+    await waiting;
+    return { default: () => null };
+  });
+  const loading = loadViews(
+    registerViews(plan, [next, first, { ...primary, load: slow }]),
+  );
+  for (const load of [first.load, next.load, slow])
+    expect(load).toHaveBeenCalledOnce();
+  finish();
+  const loaded = await loading;
+  expect([...loaded.keys()]).toEqual(["z-reader", "a-reader", "b-reader"]);
+  expect(Object.isFrozen(loaded.get("z-reader"))).toBe(true);
+
+  const failed = loadViews(
+    registerViews(plan, [
+      {
+        ...next,
+        load: () => {
+          throw Error("sync");
+        },
+      },
+      {
+        ...primary,
+        load: async () => {
+          await Promise.resolve();
+          throw Error("async");
+        },
+      },
+      first,
+    ]),
+  );
+  await expect(failed).rejects.toThrow("无法加载界面 · z-reader");
+  expect(first.load).toHaveBeenCalledTimes(2);
 });
 it("freezes a checked frontend plan and binds custom overlays in a stable order", async () => {
   const plan = { api: 1, modules: [{ methods: ["book.list"] }] } as Plan;
@@ -172,7 +243,7 @@ it("freezes a checked frontend plan and binds custom overlays in a stable order"
   });
   const installed = registerViews(plan, [
     app("reader"),
-    app("studio"),
+    { ...app("studio"), priority: 5 },
     app("folio"),
   ]);
   expect(Object.isFrozen(installed[0].requires)).toBe(true);

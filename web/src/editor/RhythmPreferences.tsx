@@ -1,3 +1,4 @@
+import { touchInput } from "../host/bridge";
 import { useStudio, type Props } from "../host/studio";
 import { SwitchControl } from "../shared/ui";
 import {
@@ -49,7 +50,9 @@ export function RhythmPreferences({ studio }: Props) {
         <div>
           <strong>动笔时自动专注</strong>
           <p className="tip">
-            写起来后淡出工具。移动鼠标、轻点稿纸或按 Esc 就能找回。
+            {touchInput
+              ? "动笔后工具自动淡出，轻点稿纸就能唤回。"
+              : "写起来后淡出工具。移动鼠标、轻点稿纸或按 Esc 就能找回。"}
           </p>
         </div>
         <SwitchControl

@@ -16,7 +16,9 @@ mod publication;
 pub mod reducer;
 mod reflections;
 pub mod registry;
+mod search;
 mod store;
+mod topics;
 mod training;
 pub use error::{Fault, Result};
 use model::*;
@@ -160,7 +162,7 @@ pub fn builtins() -> Registry {
             Manifest::new("search", "全文检索")
                 .depends("books", "^1")
                 .asks("api.register"),
-            |b| b.query("library.search", library::search),
+            |b| b.query("library.search", search::library),
         ),
         api,
     );
@@ -239,8 +241,14 @@ pub fn builtins() -> Registry {
                 b.query("assistant.tools", |_, _: Empty| {
                     Ok(yanzhou_assistant::catalog())
                 })?;
-                b.query("assistant.search", library::passages)?;
+                b.query("assistant.search", search::passages)?;
                 b.query("assistant.followups", followups::list)?;
+                b.query("assistant.topics", topics::list)?;
+                b.query("assistant.recall", topics::read)?;
+                b.query("assistant.lookup", topics::search)?;
+                b.route("assistant.checkpoint", |ctx, input| {
+                    topics::save(&mut ctx.db, input)
+                })?;
                 b.route("assistant.remember", |ctx, input| {
                     followups::save(&mut ctx.db, input)
                 })
@@ -325,10 +333,81 @@ impl Host {
     pub fn engine(&mut self) -> Result<&mut Engine> {
         self.engine.as_mut().map_err(|e| e.clone())
     }
+    /// Native update preflight only. Do not expose a file-writing route to
+    /// extensions, the HTTP transport or the writing assistant.
+    pub fn prepare_update(&mut self, backup: bool) -> Result<()> {
+        fn check(db: &Connection) -> Result<()> {
+            let status: String = db.query_row("PRAGMA quick_check(1)", [], |row| row.get(0))?;
+            if status != "ok" {
+                return Err(Fault::new(
+                    "update_database",
+                    "书房完整性检查未通过，已停止更新。请先备份原始书房。",
+                ));
+            }
+            Ok(())
+        }
+        let home = self.home.clone();
+        let db = &self.engine()?.runtime.db;
+        check(db)?;
+        if backup {
+            let copy = tempfile::NamedTempFile::new_in(&home)?.into_temp_path();
+            let path = copy
+                .to_str()
+                .ok_or_else(|| Fault::invalid("无法读取书房路径。"))?;
+            db.execute("VACUUM INTO ?1", [path])?;
+            check(&Connection::open_with_flags(
+                path,
+                rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+            )?)?;
+            fs::OpenOptions::new().write(true).open(path)?.sync_all()?;
+            copy.persist(home.join("pre-update.sqlite3"))
+                .map_err(|e| Fault::from(e.error))?;
+        }
+        Ok(())
+    }
     pub fn call(&mut self, method: &str, params: Value) -> Result<Value> {
         if self.engine.is_err() && method == "system.boot" {
             self.engine = Engine::open(&self.home);
         }
         self.engine()?.call(method, params)
+    }
+}
+
+#[cfg(test)]
+mod update_tests {
+    use super::*;
+    #[test]
+    fn update_backup_captures_committed_wal_and_is_not_in_the_rpc_api() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut host = Host::new(dir.path().into());
+        let snap = dir.path().join("pre-update.sqlite3");
+        assert!(host.call("prepare_update", json!({})).is_err());
+        host.prepare_update(false).unwrap();
+        assert!(!snap.exists());
+        let db = &host.engine().unwrap().runtime.db;
+        db.execute_batch(
+            "CREATE TABLE update_fixture(value TEXT); INSERT INTO update_fixture VALUES('first');",
+        )
+        .unwrap();
+        let saved = || {
+            let copy =
+                Connection::open_with_flags(&snap, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+                    .unwrap();
+            copy.query_row("SELECT value FROM update_fixture", [], |row| {
+                row.get::<_, String>(0)
+            })
+            .unwrap()
+        };
+        host.prepare_update(true).unwrap();
+        assert_eq!(saved(), "first");
+        host.engine()
+            .unwrap()
+            .runtime
+            .db
+            .execute_batch("UPDATE update_fixture SET value='second';")
+            .unwrap();
+        assert_eq!(saved(), "first");
+        host.prepare_update(true).unwrap();
+        assert_eq!(saved(), "second");
     }
 }

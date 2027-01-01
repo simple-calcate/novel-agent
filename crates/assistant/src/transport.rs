@@ -10,6 +10,7 @@ use std::{
 };
 use tokio::sync::oneshot;
 
+pub mod budget;
 mod stream;
 type Failure = &'static str;
 const LIMIT: usize = 512 * 1024;
@@ -82,7 +83,10 @@ fn schema(tool: AssistantTool) -> Value {
         ListChapters => (json!({"offset":position}), json!([])),
         ReadChapter => (json!({"chapter":text,"offset":position}), json!([])),
         SearchBook => (json!({"query":text}), json!(["query"])),
-        FindMaterials => (json!({"query":text,"category":category}), json!([])),
+        FindMaterials => (
+            json!({"query":text,"category":category,"id":text,"offset":position}),
+            json!([]),
+        ),
         ProposeCard => (
             json!({"category":category,"title":text,"content":text,"id":text}),
             json!(["category", "title", "content"]),
@@ -140,7 +144,7 @@ type Progress<'a> = &'a (dyn Fn(String) -> Result<(), Failure> + Sync);
 async fn deliver(req: Chat, progress: Option<Progress<'_>>) -> Result<Message, Failure> {
     let endpoint = url(&req.endpoint)?;
     validate(&req.model, &req.key)?;
-    if req.messages.is_empty() || req.messages.len() > 72 {
+    if req.messages.is_empty() || req.messages.len() > 512 {
         return Err(LARGE);
     }
     let mut payload =
@@ -379,6 +383,17 @@ async fn cancellable<T>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn envelope_fits_history_reserve() {
+        // Keep in sync with fitHistory in agents/history.ts. A control
+        // character can expand into six JSON bytes in the model name.
+        let tools: Vec<_> = catalog().into_iter().map(schema).collect();
+        let payload = json!({
+            "model": "\0".repeat(256), "messages": [], "stream": false, "tools": tools
+        });
+        assert!(serde_json::to_vec(&payload).unwrap().len() + 504 * 1024 <= LIMIT);
+    }
+
     #[test]
     fn endpoint_boundary() {
         for addr in [

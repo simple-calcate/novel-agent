@@ -214,4 +214,51 @@ describe("停笔检查只用已批准的内容", () => {
     expect(decode(missing)).toHaveLength(0);
     expect(() => decodeReview("没问题", c)).toThrow();
   });
+  it("长人物卡保留身份和本场地点的依据，两段分别取证且共用 500 字", () => {
+    const who = {
+      ...card,
+      content:
+        "守灯人。 // 机密\n" +
+        "潮起又落。".repeat(230) +
+        "\n／／ 青桐渡的隐藏真相\n" +
+        "自此不可在青桐渡点灯。 // 结局暂不公开",
+    };
+    const where = {
+      ...card,
+      id: "dock",
+      category: "world",
+      title: "青桐渡",
+      content: "渡口。",
+    };
+    const scene = doc("阿照在青桐渡点亮了油灯。 // 别发");
+    const c = reviewContext(scene, 3, "渡口", [], [who, where]);
+    const data = JSON.parse(reviewMessages(c)[1].content!);
+    const person = data.参考.find((r: { 标题: string }) => r.标题 === "阿照");
+    expect(person.内容).toContain("守灯人");
+    expect(person.相关节选).toContain("不可在青桐渡点灯");
+    expect(
+      Array.from(person.内容 + person.相关节选).length,
+    ).toBeLessThanOrEqual(500);
+    expect(JSON.stringify(data)).not.toMatch(/机密|隐藏真相|暂不公开|别发/u);
+    const check = (basis: string) =>
+      decodeReview(
+        JSON.stringify({
+          findings: [
+            {
+              type: "conflict",
+              title: "点灯",
+              advice: "需要解释破例的原因。",
+              quote: "点亮了油灯",
+              basis,
+            },
+          ],
+        }),
+        c,
+      ).findings;
+    expect(check("不可在青桐渡点灯")[0].source).toBe("阿照");
+    expect(check("青桐渡的隐藏真相")).toHaveLength(0);
+    expect(check("守灯人。自此不可")).toHaveLength(0);
+    const none = reviewContext(scene, 3, "渡口", [], []);
+    expect(none.references).toEqual([]);
+  });
 });

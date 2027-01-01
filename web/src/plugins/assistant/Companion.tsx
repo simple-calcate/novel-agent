@@ -103,6 +103,8 @@ export function Perch({
   return (
     <button
       type="button"
+      data-book-anchor=""
+      data-writing={page === "write" ? "companion" : undefined}
       className={
         "perch " +
         page +

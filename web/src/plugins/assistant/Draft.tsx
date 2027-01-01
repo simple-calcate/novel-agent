@@ -6,6 +6,7 @@ import {
   accept,
   categories,
   cursor,
+  markPlace,
   samePlace,
   type Place,
   type Suggestion,
@@ -80,7 +81,7 @@ export function Draft({
           <p>
             {original
               ? original.title + "\n" + original.content
-              : visibleSource(place.doc.sliceString(place.from, place.to))}
+              : visibleSource(place.selection?.toString() ?? "")}
           </p>
         </details>
       )}
@@ -112,7 +113,7 @@ export function Draft({
             onClick={() => {
               const now = cursor(studio);
               if (now) {
-                edit({ ...draft, place: now });
+                edit({ ...draft, place: markPlace(now) });
                 studio.toast(
                   now.from === now.to ? "已对准当前光标" : "已对准当前选区",
                 );

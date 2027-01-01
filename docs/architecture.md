@@ -2,7 +2,7 @@
 
 ## 启动阶段
 
-[注册器](../crates/engine/src/registry.rs) 先收集所有清单，检查 API 主版本、语义化版本依赖、标识、授权和环。拓扑排序在多个模块均可用时选择标识字典序靠前者。图验证通过后才按序执行安装函数。此时解析带类型的服务，检测接口和贡献项冲突，生成 JSON Schema 和装配指纹。校验失败时不会启用半套模块。修复清单后可在错误页重新检查。
+[注册器](../crates/engine/src/registry.rs) 先收集所有清单，检查 API 主版本、语义化版本依赖、标识、授权和环。注册器按依赖关系维护就绪集合，每解除一项依赖便更新对应模块。多个模块同时可用时选择标识字典序靠前者。遇到环会给出一条真实的依赖路径，便于定位需要修改的清单。图验证通过后才按序执行安装函数。此时解析带类型的服务，检测接口和贡献项冲突，生成 JSON Schema 和装配指纹。校验失败时不会启用半套模块。同一个目录里的扩展全部读完才会注册。修复清单后可以在错误页重新检查，重试时不会重复注册之前成功读入的项。
 
 [运行时](../crates/engine/src/lib.rs) 对外只读地暴露已装配计划。每次请求仍要查找绑定的处理函数、校验输入和当前版本。指纹覆盖清单、贡献内容和接口结构，用于比较两次装配。它无法证明实现代码的来源或可信性。
 
@@ -26,6 +26,9 @@ import { writingMethods, type Presentation } from "../../host/views";
 
 export default {
   id: "shore",
+  priority: 20,
+  catalog: "sidebar",
+  timeline: "list",
   name: "水岸",
   description: "自定义写作界面",
   api: 1,
@@ -57,13 +60,26 @@ export default function Shore({ studio }: Props) {
 
 重新构建后，在「设置 → 界面方案」选「水岸」。自定义界面的「接着写」会打开当前作品。「切回上一套界面」会恢复之前的布局。
 
-- [发现清单](../web/src/host/discovery.ts)在构建时打包上述目录。启动时校验唯一标识、协议、依赖接口、加载函数和可选的设置组件。再依次加载各个实现，校验入口、浮层、助手和按键处理器。运行 `npm run build` 可验证类型和打包。桌面程序需要重新构建才能带上新增的前端。清单引用的程序代码应当可信。
+- [发现清单](../web/src/host/discovery.ts)在构建时打包上述目录。启动时校验唯一标识、协议、依赖接口、加载函数和可选的设置组件。校验后并行加载各个实现，按清单顺序校验入口、浮层、助手和按键处理器。不同的加载速度不会改变选择和错误报告顺序。运行 `npm run build` 可验证类型和打包。桌面程序需要重新构建才能带上新增的前端。清单引用的程序代码应当可信。
+- 新书房按 `priority` 从高到低选择，默认值为 0，并列时按标识升序。已有偏好优先。内置的镜湖、山水书房、素笺分别为 100、50、10。`catalog` 可选 `sidebar` 或 `drawer`，窄屏统一使用抽屉。`timeline` 用 `list` 或 `split` 选择轨迹列表和宽屏分栏。
+- 复用内置写作流程的界面可以直接声明 `writingMethods`。只读入口可按需声明，宿主至少需要 `book.list`。宿主按接口判断成长统计和默认助手是否可用，助手的接口可由不同名称的模块提供。缺少助手接口时，用户仍能打开作品和保存稿件。
+- [统一命令入口](../web/src/host/actions.ts)接受 `execute(studio, "catalog")` 等调用。触控操作传入第三个参数 `"touch"`，输入法组词期间会提示先选定文字。自动专注模式通过 `data-writing` 识别可隐藏的 `toolbar`、`sidebar`、`status`、`companion` 和 `hint`。自定义界面不必复用镜湖的类名。
 - **自定义入口和浮层。** 清单可带 `Options` 组件，接收同一份 `{studio}`。只有当前界面的设置会显示。[镜湖的实现](../web/src/views/lake/Options.tsx)把已注册的素材类别、轨迹、发布映射到四个位置，选择重复项目时交换旧位置。偏好中的类别不存在时回退到可用项。渲染模块还可导出 `Overlay`、`Companion` 和 `shortcut` 接管浮层、助手外观与快捷键。
 - **控制切换。** 用 `useStudio(studio)` 订阅状态，调用 `studio.switchView("shore")` 指定目标，或用 `studio.switchView()` 在最近两套界面之间往返。可在根元素读取 `data-interface` 区分各套样式。挂载 [TextSurface](../web/src/editor/Writer.tsx) 或调用 `studio.buffer.attach(element)`，卸载时执行其清理函数。切换时宿主收尾输入法组合并分隔撤销历史，已装配界面能直接使用同一个编辑器状态。
 
+### 从镜湖进入稿纸
+
+鼠标移入「写正文」或按钮获得焦点时，镜湖预先加载编辑器代码。原生端和触屏还会在书房入场结束后利用浏览器空闲时间准备。这个过程不读取章节、不建立编辑器或保存队列，也不生成创作记录。
+
+点「写正文」或按 Enter 时，[转场控制](../web/src/views/lake/useOpening.ts)保留当前封面和菜单。读章成功后，真实编辑器在下层接收焦点，原来的书房退出键盘导航和辅助功能树。两侧通过固定的弧形遮罩和位移展开，[宽屏](images/lake-opening.mp4)约 620 毫秒，[手机竖屏](images/lake-opening-mobile.mp4)约 535 毫秒。标有 `data-book-anchor` 的助手在起点、终点各测量一次，跟随书页移动到稿纸旁。
+
+触屏上，软键盘弹出会缩短 WebView。转场期间的书房沿用点击时的高度，封面、弧线和菜单按书房容器排版。稿纸独立适应键盘上方的可用空间，平板上也能保持原来的展开方向。[安卓窗口](../crates/desktop/android/MainActivity.kt)跟随系统输入法动画更新内边距，结束时重新核对最终尺寸。启动和系统栏只需知道上次的明暗模式，进入工作区后以该工作区的实际偏好为准。
+
+输入、滚动、点按、转屏、调整桌面窗口或切到后台会收起两层书房。系统选择减少动态效果时跳过动画，读章失败会留在原来的作品上。自动续写、从搜索结果跳转和换界面不会触发书房转场。[浏览器回归](../tests/opening.spec.ts)检查弧线遮罩、实际位移、焦点和编辑器实例，覆盖短横屏、竖屏、软键盘弹出、输入中断和失败重试。
+
 ## 请求接口
 
-执行 `npm run serve -- schema` 打印 29 个模块方法的接口定义，也可从「本地就绪」导出。前端[类型声明](../web/src/host/protocol.ts)由 Rust 生成。另有两个只接收空对象的系统方法。网页服务运行时可以在本机调用，例如下列命令。
+执行 `npm run serve -- schema` 打印 31 个模块方法的接口定义，也可从「本地就绪」导出。前端[类型声明](../web/src/host/protocol.ts)由 Rust 生成。另有两个只接收空对象的系统方法。网页服务运行时可以在本机调用，例如下列命令。
 
 ```sh
 curl -fsS -H 'Content-Type: application/json' -H 'x-yanzhou: 1' \
@@ -78,7 +94,7 @@ curl -fsS -H 'Content-Type: application/json' -H 'x-yanzhou: 1' \
 | 轨迹 | history.record、history.clear、history.list、history.replay、history.inspect、history.passage、history.export |
 | 交稿 | publication.prepare、publication.list、publication.mark |
 | 成长 | growth.summary、growth.day、growth.configure |
-| 助手 | assistant.tools、assistant.search |
+| 助手 | assistant.tools、assistant.search、assistant.followups、assistant.remember |
 | 训练 | training.preview |
 
 网页宿主供本机开发与集成使用。同机程序可以调用它，请保持回环绑定。文件导出单独使用 `POST /api/v1/files/export`，请求包括 `id`、`revision`、`format`、`includeCards`，提取样本还可提供 `options`。`activities` 导出按段和工具整理的轨迹，`jsonl` 导出离线工具需要的原始事件。两者的 `includeCards` 同时控制随文思路和素材。格式支持 `txt`、`md`、`json`、`activities`、`jsonl` 和 `samples`。桌面端使用系统文件对话框。安卓通过[系统文件选择器](https://developer.android.com/training/data-storage/shared/documents-files)获取指定文件的写入许可，在私有目录生成完整的临时稿，再写入选定的内容 URI。三者共用[同一份导出器](../crates/engine/src/output.rs)，在一次读取事务里核对版本并生成文件。
@@ -92,9 +108,15 @@ curl -fsS -H 'Content-Type: application/json' -H 'x-yanzhou: 1' \
 ## 从打开软件到一次提交
 
 1. 启动时先检查本机待确认的草稿，未保存正文优先恢复。新书房进入镜湖，已有偏好按原设置启动。开启「启动时接着写」或主动进入稿纸时，若没有可续写的作品，只在内存里准备空白稿纸。第一次提交携带 `firstPage`，在同一事务内建立作品、可选的轨迹起点和第一批操作。仅仅打开、聚焦或离开空白稿纸不会产生作品。
-2. [编辑器](../web/src/editor/buffer.ts)按段更新字数和[注释索引](../web/src/editor/notation.ts)。打开作品时异步读取 `manuscript.notes`，当前章始终以编辑器内容为准。[引用](../web/src/editor/references.ts)在可见区域匹配名称。人物、大纲、世界观和时间线可以直接声明在思路中，索引只保存指向原文的位置。
+2. [编辑器](../web/src/editor/buffer.ts)按段更新字数和[注释索引](../web/src/editor/notation.ts)。打开作品时异步读取 `manuscript.notes`，当前章始终以编辑器内容为准。[引用](../web/src/editor/references.ts)在可见区域匹配名称。人物、大纲、世界观和时间线可以直接声明在思路中，[跨章索引](../web/src/editor/referenceIndex.ts)将本章实时内容和其他章节、素材分开处理，同名时优先本章，名称重叠时优先最长匹配。目录的大纲数量随本章增减更新。
 3. 编辑器把差异写入本机[待确认队列](../web/src/host/queue.ts)。通常每 420 ms 左右合批一次。SQLite 的事务同时写入受影响章节、版本、已开启的轨迹和重试回执。当前章输入无需等待这一轮请求。修改冲突时保留未同步稿件供恢复。
 4. 界面按需挂载可见目录行，纯正文预览使用独立的只读编辑器。预览中的每一段保留原稿起始位置。双击一句话能回到原稿对应字符，普通退出则保留原有选区。界面切换时沿用宿主的编辑器与保存队列。
+
+[切章逻辑](../web/src/host/manuscript.ts)在确认 `visit` 回执后沿用原目录，按回执版本只读目标章。在同一 SQLite 读取事务中核对作品、版本和章节归属。目录增删、移动和结构变更仍从引擎读取最新目录。回执丢失时用同一请求编号重试，读章前发生并发修改时提示重新打开。
+
+[搜索](../crates/engine/src/search.rs)先按作品、素材和作者的章节顺序收集结果。书房最多 60 条，助手限当前作品的指定版本，最多 12 段。长篇的稀疏查询先筛选候选章节编号，再按目录顺序核对正文。未允许助手读取思路时，隐藏行及行尾批注不能进入结果，也不占助手的名额。批量建书和单章新增共用标题、正文校验与字数统计，整本导入时直接使用原文字符串。
+
+[搜索窗口](../web/src/shared/SearchDialog.tsx)等输入法选定文字后再查。连续输入时等待 140 毫秒，按回车可立即查询或等待正在执行的同一次查询。关键词改变或关闭窗口会使旧结果和跳转失效。[回归测试](../tests/search.spec.ts)覆盖乱序应答、失败重试、输入法和横屏键盘。
 
 ## 发布和版本核对
 
@@ -111,6 +133,10 @@ curl -fsS -H 'Content-Type: application/json' -H 'x-yanzhou: 1' \
 [小鹭插件](../crates/assistant/src/lib.rs)提供可枚举工具。`assistant.tools` 和 `assistant.search` 通过装配器注册，模型传输走独立异步命令，等待模型时不占用写作引擎锁。桌面端调用 `assistant_chat`、`assistant_stream`、`assistant_portrait` 和 `assistant_cancel`，网页宿主通过 `POST /api/v1/assistant/chat`、`POST /api/v1/assistant/stream`、`POST /api/v1/assistant/portrait` 和 `POST /api/v1/assistant/cancel` 提供同样的能力。工具在本轮允许的列表中才可用，前端再次按书稿和分享范围核对。读操作沿用原有书稿接口，提议先进入草稿，作者采纳后才走既有编辑队列。模型返回结果不会因装配计划相同而确定，实际采纳的编辑仍可回放。参见[接入与权限](assistant.md)。
 
 [主对话](../web/src/plugins/assistant/agents/coordinator.ts)管理提问、规划、子对话和汇总。优先用[本机规则](../web/src/plugins/assistant/agents/plan.ts)分工，可请求模型给出至多三项的受限计划。协调与子任务各有执行名额。每个子任务有独立的查阅结果、提案和取消信号。引导会使旧的执行失效，串行任务只交接前一步的公开结果。可选的[流式传输](../crates/assistant/src/transport/stream.rs)在 Rust 端限长解析 SSE，桌面走通道，网页走逐行 JSON，工具参数在完整校验前不会执行。
+
+[上下文和检索](assistant-context.md)说明了主对话与子任务怎样交接、如何按主模型和子模型各自的 token 窗口、消息与字节边界整理旧问答、素材版本如何核对，以及怎样在不扩大发送范围的前提下选择停笔证据。
+
+[话题状态](../web/src/plugins/assistant/topics/book.ts)由每本书自己的实例管理。[版本 6](../crates/engine/src/migration_6.sql)保存本书的话题、问答、摘要、待办分工和版本号。[版本 7](../crates/engine/src/migration_7.sql)为作者摘记增加倒排索引。引擎注册 `assistant.topics`、`assistant.recall`、`assistant.lookup` 和 `assistant.checkpoint`，由最后一项在单个事务内提交话题、轮次、检索词和当前指针。同一请求丢失回执时可安全重试。`assistant_measure` 在独立线程池本机计数，`assistant_limits` 只在用户主动查询时连接已配置的模型服务。网页对应 `POST /api/v1/assistant/measure` 和 `POST /api/v1/assistant/limits`。
 
 [跟进清单](../crates/engine/src/followups.rs)通过 `assistant.followups` 和 `assistant.remember` 读取与提交。数据库[版本 5](../crates/engine/src/migration_5.sql)按作品保存清单，用独立的版本号检测并发冲突，永久删除随作品级联清理。清单不进入稿件编辑队列，也不暴露为模型可调用的工具。
 
@@ -141,17 +167,22 @@ npm run bench:ui -- 10000
 
 两次回放结果均与当前快照逐项相等。按段预览从起始稿重新核对每次输入，只生成一条含 24,000 次修改的候选。混合稿的测试还核对了原稿第 4 段对应正文第 2 段，人物注释没有进入正文上下文。实际耗时随稿件结构、硬件和磁盘负载而变化。
 
-[前端测试](../scripts/bench-ui.mjs)需要 Playwright Chromium。运行 `npm run bench:ui -- 10000` 会启动 release 网页宿主，在临时书房创建 10,000 章、100 万字基础正文，每章另有一行人物注释和一句收尾。三次本机测试得到以下范围。
+[前端测试](../scripts/bench-ui.mjs)需要 Playwright Chromium。运行 `npm run bench:ui -- 10000` 会启动 release 网页宿主，在临时书房创建 10,000 章、100 万字基础正文，每章另有一行人物注释和一句收尾。用同一台机器、同一份脚本分别跑三次，测试时启用减少动态效果。下表取三轮结果的中位数。
 
-| 操作 | 三次结果 |
-| --- | --- |
-| 从浏览器导航到打开镜湖、点写正文、编辑器可见 | 541–747 ms |
-| 返回书房后再次打开作品 | 203–308 ms |
-| 连续输入 30 字的单次输入命令中位数 | 5.03–6.31 ms |
-| 输入命令的第 95 百分位数 | 11.92–42.17 ms |
-| 按快捷键、保存当前修改到显示纯正文交稿预览 | 367–844 ms |
-| 实际渲染的目录行数 | 稿纸 24 行，交稿 20 行 |
+| 操作 | 改动前 | 改动后 |
+| --- | ---: | ---: |
+| 浏览器导航、打开镜湖、点写正文至编辑器可见 | 387 ms | 309 ms |
+| 返回书房后再次打开作品 | 63 ms | 65 ms |
+| 在最后两章来回切换 6 次的耗时中位数 | 47.2 ms | 15.05 ms |
+| 切章时 API 返回的解码后总字节数 | 939,678 | 445 |
+| 连续输入 30 字的单次输入命令中位数 | 1.76 ms | 1.83 ms |
+| 输入命令的第 95 百分位数 | 3.84 ms | 4.17 ms |
+| 首次按下交稿快捷键至预览正文可见 | 324.4 ms | 43.4 ms |
 
-服务已启动后开始计时，输入耗时包含浏览器自动化开销，不等于屏幕完成绘制的时间。三次均核对了纯正文，且返回书房后读回末章全文确认保存一致。硬件、负载和稿件会影响结果。稿纸和长篇交稿共用[按需渲染的章节目录](../web/src/shared/ChapterWindow.tsx)，只挂载视窗范围附近的条目。
+服务已启动后开始计时。切章和交稿在页面内从点击或最后一个按键的事件时间戳计到目标元素出现并完成布局，未包含屏幕绘制。单次输入命令包含浏览器自动化开销。重开和输入的数值有波动，改进主要在切章和首次交稿。脚本核对纯正文并回到书房读回末章全文，确保 30 字全部保存。稿纸和长篇交稿共用[按需渲染的章节目录](../web/src/shared/ChapterWindow.tsx)，本次各挂载 24 行和 20 行。硬件、负载和稿件会影响结果。
 
 追加 `--history` 参数可以检查长对话，例如 `npm run bench:ui -- 5000 --history`。浏览器在本机模拟回复，不使用真实模型。在 5、50、155 轮对话后各模拟 40 次输入，记录从触发输入到读取布局的耗时，不含屏幕绘制。收起再点头像后，脚本核对全部提问的内容和顺序、回答数量与未发出的文字，并输出重开耗时。
+
+运行 `npm run bench:ui -- --history-memory` 可检查跨章聊天的内存占用。脚本生成 32 章共 3,696,748 个 UTF-16 单元，每章问一次「只聊聊」，不选文或授权读稿。第 2、10、20、32 轮及开启新对话后各让 Chromium 回收两次垃圾，采集 JavaScript 堆用量。开始新对话前先验证仍能查看全部 32 条回答。
+
+[markPlace](../web/src/plugins/assistant/context.ts) 以弱引用表标识原稿版本，保留书、章、位置与必要的选区，避免每次提问都长久持有整章编辑器文档。用同一台机器交替对比前后版本三次，第 2 到第 32 轮的堆用量增幅中位数从 9.91 MiB 降至 3.36 MiB。这个约 66% 的降幅只描述这段操作带来的额外脚本内存。完整进程、已授权的长选区和真实模型回复另有开销。

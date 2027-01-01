@@ -1,5 +1,45 @@
 import { useLayoutEffect, useRef, useState } from "react";
 
+// A soft keyboard can shorten a multiline textarea *after* the browser
+// scrolled its caret into view. Follow the end only while composing there.
+// Reading a quote or selecting text must not cause a jump to the bottom.
+export function useComposerInput(visible: boolean) {
+  const input = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const el = input.current;
+    if (!visible || !el) return;
+    let width = el.clientWidth;
+    let height = el.clientHeight;
+    const atEnd = () => el.scrollHeight - height - el.scrollTop <= 2;
+    let follow = atEnd();
+    const read = () => {
+      // Layout can queue a scroll before the observer sees the new size.
+      if (width === el.clientWidth && height === el.clientHeight)
+        follow = atEnd();
+    };
+    const observer = new ResizeObserver(() => {
+      if (width === el.clientWidth && height === el.clientHeight) return;
+      width = el.clientWidth;
+      height = el.clientHeight;
+      if (
+        height &&
+        follow &&
+        document.activeElement === el &&
+        el.selectionStart === el.value.length
+      )
+        el.scrollTop = el.scrollHeight;
+      follow = atEnd();
+    });
+    el.addEventListener("scroll", read);
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+      el.removeEventListener("scroll", read);
+    };
+  }, [visible]);
+  return input;
+}
+
 // Messages append in order, but replies may arrive in any order and change
 // the height of an earlier row while the panel has no layout.
 type Mark = { top: number; index: number; id?: string; offset: number };
@@ -68,14 +108,33 @@ export function useLogPosition(
     const el = log.current;
     if (!visible || !el) return;
     if (mark.current) restore(el, mark.current);
-    const read = () => track(el);
+    let height = el.clientHeight;
+    const read = () => {
+      // A scroll queued by collapsing a row can arrive during rotation,
+      // before ResizeObserver has had a chance to follow the bottom.
+      if (mark.current || height === el.clientHeight) track(el);
+    };
     const resize = new ResizeObserver(() => {
-      if (
-        el.clientHeight &&
-        !mark.current &&
-        !el.contains(document.activeElement)
-      )
+      height = el.clientHeight;
+      if (!height || mark.current) return;
+      const focused = document.activeElement;
+      if (!focused || !el.contains(focused)) {
         el.scrollTop = el.scrollHeight;
+        return;
+      }
+      // Reveal as much of the latest reply as fits below the disclosure
+      // the writer just opened. Keep its button reachable on short screens.
+      if (
+        el.lastElementChild?.contains(focused) &&
+        focused.matches(".work-name")
+      ) {
+        const room =
+          focused.getBoundingClientRect().top -
+          el.getBoundingClientRect().top -
+          4;
+        if (room > 0) el.scrollTop += room;
+      }
+      track(el);
     });
     resize.observe(el);
     if (el.lastElementChild) resize.observe(el.lastElementChild);

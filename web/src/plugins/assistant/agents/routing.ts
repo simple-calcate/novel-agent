@@ -1,5 +1,8 @@
 import { type Mode, type Question, type Role, identify, primary } from "./plan";
 
+import type { TopicBinding } from "../topics/book";
+import type { BudgetStats } from "../topics/budget";
+import { requestsNewTopic } from "../topics/intent";
 export type Phase =
   "queued" | "running" | "asking" | "planned" | "done" | "stopped" | "failed";
 export type JobView = {
@@ -15,6 +18,10 @@ export type JobView = {
   answer?: string;
   partial?: string;
   count: number;
+  context?: BudgetStats & {
+    excerpt: number;
+    selection: boolean;
+  };
 };
 export type Activity = {
   id: string;
@@ -23,8 +30,10 @@ export type Activity = {
   label: string;
   phase: Phase;
   role?: Role;
+  choices?: string[];
 };
 export type WorkView = {
+  topic?: TopicBinding;
   kind: "talk" | "single" | "team";
   planning?: { count: number; guides: string[] };
   series: boolean;
@@ -127,6 +136,87 @@ export function destination(
   if (only) return { type: "guide", job: only.job, name: only.label };
   return { type: "new", mode: workVerb.test(q) ? "auto" : "talk" };
 }
+// An implicit edit can be routed by role, but a role (e.g. "大纲")
+// can belong to multiple storylines. Explicitly targeted work remains
+// authoritative. A different subject cannot cancel a suspended question.
+export function inTopic(
+  text: string,
+  route: InputRoute,
+  active: Activity[],
+  resolve: () => string | undefined,
+  topicOf: (turn: string) => string | undefined,
+): InputRoute {
+  if (
+    !text.trim() ||
+    !active.length ||
+    route.type === "status" ||
+    route.type === "stop" ||
+    (route.type === "choose" && route.action === "stop")
+  )
+    return route;
+  if (requestsNewTopic(text))
+    return route.type === "new" ? route : { type: "new", mode: "auto" };
+  const q = text.replace(/[\s，,。！!？?]/gu, "");
+  const to = (a: Activity): InputRoute => ({
+    type: "guide",
+    job: a.job,
+    name: a.label,
+  });
+  const answers = active.filter(
+    (a) =>
+      a.phase === "asking" &&
+      a.choices?.some((c) => q === c.replace(/[\s，,。！!？?]/gu, "")),
+  );
+  if (answers.length) {
+    // Several workers may ask the same thing. A choice belongs to a
+    // question, even when the generic input router would open a chat.
+    const topic = resolve();
+    const here = answers.filter((a) => topicOf(a.id) === topic);
+    if (here.length === 1) return to(here[0]);
+    if (answers.length === 1 && !topic) return to(answers[0]);
+    if (answers.length > 1) return { type: "choose", action: "guide" };
+    return { type: "new", mode: "auto" };
+  }
+  if (
+    route.type === "choose" ||
+    (route.type === "new" && route.mode !== "auto")
+  )
+    return route;
+  if (
+    route.type === "guide" &&
+    ((q.startsWith(route.name) && !workVerb.test(q.slice(route.name.length))) ||
+      q.startsWith("给" + route.name) ||
+      q.startsWith("对" + route.name))
+  )
+    return route;
+  if (
+    route.type === "new" &&
+    (separate.test(q) || !active.some((a) => a.phase === "asking"))
+  )
+    return route;
+  const topic = resolve();
+  const matching = topic ? active.filter((a) => topicOf(a.id) === topic) : [];
+  // “补充” by itself can target the only worker. Naming a different
+  // storyline must never interrupt that worker or reuse its private reads.
+  if (
+    route.type === "guide" &&
+    (amend.test(q) ||
+      /^(?:请|再|先|提醒|给|对了|好|只|等等){0,4}(?:补充|调整|不|别|提醒|删|加个|取消|写短点|再来|重点|限制)/u.test(
+        q,
+      ))
+  ) {
+    if (!topic) return route;
+    if (matching.length === 1) return to(matching[0]);
+  }
+  if (
+    route.type === "guide" &&
+    matching.some((a) => a.job === route.job || a.id === route.job)
+  )
+    return route;
+  const waiting = matching.filter((a) => a.phase === "asking");
+  if (waiting.length === 1 && !workVerb.test(q)) return to(waiting[0]);
+  return route.type === "guide" ? { type: "new", mode: "auto" } : route;
+}
 // A group target is opt-in and refers to workers on the very same request.
 export function teamTarget(active: Activity[]): Target | undefined {
   const rows = active.filter((a) => a.role);
@@ -144,5 +234,6 @@ export function activityOf(id: string, q: string, work: WorkView): Activity[] {
       label: j.name,
       phase: j.phase,
       role: j.role,
+      choices: j.ask?.choices,
     }));
 }

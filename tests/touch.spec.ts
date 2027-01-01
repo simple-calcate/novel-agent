@@ -212,6 +212,61 @@ test("触屏收起小鹭再打开，有本章提醒也显示聊天，键盘升�
   await expect(ask).toBeFocused();
 });
 
+test("带着多行引用继续输入，键盘升起和旋转后最后一行完整可见，回看原文不抢滚动", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 411, height: 842 });
+  await open(page);
+  await page.getByRole("button", { name: "小鹭写作助手", exact: true }).tap();
+  const input = page.locator(".ask textarea");
+  const quote =
+    "此前的答复\n> " + "江上有灯，船上却没有人。".repeat(18) + "\n\n";
+  const question = quote + "全新话题，沈霜的妹妹名叫沈禾。";
+  await input.fill(question);
+  await input.press("End");
+  const bottomGap = () =>
+    input.evaluate(
+      (el: HTMLTextAreaElement) =>
+        el.scrollHeight - el.clientHeight - el.scrollTop,
+    );
+  await expect.poll(bottomGap).toBeLessThan(2);
+  for (const size of [
+    { width: 411, height: 608 },
+    { width: 395, height: 405 },
+    { width: 808, height: 192 },
+    { width: 411, height: 608 },
+  ]) {
+    await page.setViewportSize(size);
+    await expect.poll(bottomGap, { timeout: 1200 }).toBeLessThan(2);
+    await expect(input).toBeFocused();
+    await expect(input).toHaveValue(question);
+  }
+  await input.evaluate(
+    (el) =>
+      new Promise<void>((done) => {
+        el.addEventListener("scroll", () => done(), { once: true });
+        el.scrollTop = 0;
+      }),
+  );
+  await page.setViewportSize({ width: 411, height: 420 });
+  await page.evaluate(
+    () =>
+      new Promise<void>((done) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => done())),
+      ),
+  );
+  expect(await input.evaluate((el) => el.scrollTop)).toBeLessThan(2);
+  await input.evaluate((el: HTMLTextAreaElement) =>
+    el.setSelectionRange(8, 30),
+  );
+  await page.setViewportSize({ width: 411, height: 650 });
+  expect(
+    await input.evaluate((el: HTMLTextAreaElement) =>
+      el.value.slice(el.selectionStart, el.selectionEnd),
+    ),
+  ).toBe(question.slice(8, 30));
+});
+
 test("横屏键盘展开时，能读上文、接着输入、发送和收起，转回竖屏仍是原对话", async ({
   page,
 }) => {
@@ -274,4 +329,153 @@ test("横屏键盘展开时，能读上文、接着输入、发送和收起，�
     );
     await expect(page.locator(".tailor-note").last()).toBeInViewport();
   }
+});
+
+const pcHint = /快捷键|Ctrl|Shift|\bEsc\b|\bAlt\b|\bEnter\b|鼠标|↑↓|⌘/i;
+test("手机设置用触控替代键位，底栏可换位，重启后保留，所有标签都能点到", async ({
+  page,
+}) => {
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  await page.goto("/");
+  await button("设置").tap();
+  const dialog = page.getByRole("dialog");
+  await page
+    .locator("html")
+    .evaluate((el) => el.toggleAttribute("data-update", true));
+  for (const width of [320, 393, 800]) {
+    await page.setViewportSize({ width, height: 620 });
+    expect(
+      await dialog
+        .locator(".tabs")
+        .evaluate((el) => el.scrollWidth - el.clientWidth),
+    ).toBe(0);
+    const tab = dialog.locator('[data-section="about"]');
+    const bounds = (await tab.boundingBox())!;
+    expect(bounds.width).toBeGreaterThanOrEqual(42);
+    expect(bounds.height).toBeGreaterThanOrEqual(44);
+    expect(
+      await tab.evaluate((el) =>
+        parseFloat(getComputedStyle(el, "::after").right),
+      ),
+    ).toBeGreaterThanOrEqual(0);
+    for (const name of ["写作", "助手", "界面", "模块", "关于", "触控"]) {
+      await dialog
+        .locator(".tabs")
+        .getByRole("button", { name, exact: true })
+        .tap();
+      await expect(dialog).not.toContainText(pcHint);
+      expect(
+        await dialog.evaluate((el) => el.scrollWidth - el.clientWidth),
+      ).toBe(0);
+    }
+  }
+  const first = dialog.getByRole("combobox").first();
+  await first.selectOption("redo");
+  await expect(dialog.getByRole("combobox").last()).toHaveValue("undo");
+  await first.selectOption("person");
+  await page.reload();
+  await page.locator(".lake-write").tap();
+  await expect(button("引用人物")).toBeVisible();
+  await expect(button("撤销")).toBeVisible();
+  await button("更多写作选项").tap();
+  await expect(page.getByRole("menu")).not.toContainText(pcHint);
+  await page.getByRole("menuitem", { name: "自定义底栏" }).tap();
+  await expect(first).toHaveValue("person");
+});
+
+test("长按选择的人名可以从触控工具写到原段下，撤销和重做不丢光标", async ({
+  page,
+}) => {
+  const cdp = await open(page);
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  await selectWord(cdp, "沈砚到了渡口。");
+  await paper(page).tap();
+  await expect(page.locator("html")).not.toHaveAttribute(
+    "data-quiet",
+    "writing",
+  );
+  // A native selection, like the selection handles created by Android.
+  await paper(page)
+    .locator(".cm-line")
+    .first()
+    .evaluate((el) => {
+      const range = document.createRange();
+      const node = el.firstChild!;
+      range.setStart(node, 0);
+      range.setEnd(node, 2);
+      getSelection()!.removeAllRanges();
+      getSelection()!.addRange(range);
+    });
+  await expect(page.locator(".writer-status")).toContainText("已选 2 字");
+  await button("写作工具").tap();
+  const actions = page.getByRole("menu", { name: "写作工具" });
+  await expect(actions).not.toContainText(pcHint);
+  await actions.getByRole("menuitem", { name: "引用人物" }).tap();
+  await expect(paper(page).locator(".cm-line")).toHaveText([
+    "沈砚到了渡口。",
+    "@沈砚：",
+  ]);
+  await expect(paper(page)).toBeFocused();
+  await paper(page).tap();
+  await button("撤销").tap();
+  await expect(paper(page)).toHaveText("沈砚到了渡口。");
+  await button("写作工具").tap();
+  await actions.getByRole("menuitem", { name: "重做" }).tap();
+  await expect(paper(page).locator(".cm-note-line")).toHaveText("@沈砚：");
+});
+
+test("话题和分享选项在窄屏与横屏键盘上可操作，不会弄丢未发的追问", async ({
+  page,
+}) => {
+  await open(page);
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true }).first();
+  const answer = "有人在桥头等她。";
+  let requests = 0;
+  await page.route("**/api/v1/assistant/chat", (r) => {
+    requests++;
+    return r.fulfill({
+      json: { result: { role: "assistant", content: answer } },
+    });
+  });
+  await button("小鹭写作助手").tap();
+  await button("连接写作模型").tap();
+  await page.getByLabel("接口地址").fill("http://127.0.0.1:11434/v1");
+  await page.getByLabel("模型名称").fill("触屏本机测试");
+  await button("保存并打开对话").tap();
+  const input = page.locator(".ask textarea");
+  await input.fill("只聊聊，沈霜重回青桐渡。她先看到谁？");
+  await button("发送问题").tap();
+  await expect(page.locator(".ai-answer")).toContainText(answer);
+  await input.fill("他们还会再见吗？");
+  const sharing = page.locator(".ai-access summary");
+  const permission = page.getByLabel("允许参考本话题相关的待跟进事项");
+  for (const [width, height] of [
+    [320, 568],
+    [390, 420],
+    [844, 390],
+    [818, 144],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await button("切换本书话题").tap();
+    await page.locator(".topic-name").first().tap();
+    await button("查看原文").tap();
+    await expect(page.locator(".topic-originals")).toContainText(answer);
+    await button("回到对话").tap();
+    await expect(input).toHaveValue("他们还会再见吗？");
+    await sharing.tap();
+    await permission.scrollIntoViewIfNeeded();
+    await expect(permission).toBeInViewport({ ratio: 0.99 });
+    await expect(sharing).toBeInViewport({ ratio: 0.95 });
+    if (height === 144) {
+      await permission.tap();
+      await expect(permission).toBeChecked();
+    }
+    await sharing.tap();
+    await expect(input).toHaveValue("他们还会再见吗？");
+    await expect(button("发送问题")).toBeInViewport();
+  }
+  expect(requests).toBe(1);
 });

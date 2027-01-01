@@ -81,6 +81,14 @@
   border-radius: 6px;
   padding: 7px 10px;
 }
+@media (pointer: coarse) {
+  .editor-mount .ref-options.cm-tooltip-autocomplete > ul {
+    max-height: min(220px, 35dvh);
+  }
+  .editor-mount .ref-options.cm-tooltip-autocomplete > ul > li {
+    min-height: 44px;
+  }
+}
 .editor-mount
   .ref-options.cm-tooltip-autocomplete
   > ul

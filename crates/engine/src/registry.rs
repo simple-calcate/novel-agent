@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
     any::Any,
-    collections::{BTreeMap, BTreeSet, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     fs,
     path::Path,
     sync::Arc,
@@ -120,7 +120,7 @@ pub struct Binder<'a> {
     meta: &'a Manifest,
     services: &'a mut BTreeMap<String, Service>,
     endpoints: &'a mut HashMap<String, Endpoint>,
-    contributions: &'a mut Contributions,
+    contributions: &'a mut ExtensionPoints,
     methods: Vec<String>,
 }
 impl Binder<'_> {
@@ -143,13 +143,11 @@ impl Binder<'_> {
         })
     }
     pub fn provide<T: Send + Sync + 'static>(&mut self, service: T) -> Result<()> {
-        if self
-            .services
-            .insert(self.meta.id.clone(), Arc::new(service))
-            .is_some()
-        {
+        if self.services.contains_key(&self.meta.id) {
             return Err(Fault::plan(format!("{} 重复提供服务。", self.meta.id)));
         }
+        self.services
+            .insert(self.meta.id.clone(), Arc::new(service));
         Ok(())
     }
     pub fn resolve<T: Send + Sync + 'static>(&self, id: &str) -> Result<Arc<T>> {
@@ -201,31 +199,48 @@ impl Binder<'_> {
         if !c.snippets.is_empty() {
             self.capability("snippets.contribute")?;
         }
-        for group in c.cards {
+        self.contributions.add(c)
+    }
+}
+
+// Keep uniqueness indexes only during assembly. Stage a whole contribution
+// before publishing it, even when a module handles a registration error.
+#[derive(Default)]
+struct ExtensionPoints {
+    cards: Vec<CardGroup>,
+    snippets: Vec<Snippet>,
+    card_ids: HashSet<String>,
+    titles: HashSet<String>,
+}
+impl ExtensionPoints {
+    fn add(&mut self, c: Contributions) -> Result<()> {
+        let mut new_cards = HashSet::new();
+        let mut new_titles = HashSet::new();
+        for group in &c.cards {
             if !valid_id(&group.id)
                 || !short(&group.label, 16)
                 || group.prompt.len() > 1024
-                || self.contributions.cards.iter().any(|x| x.id == group.id)
+                || self.card_ids.contains(&group.id)
+                || !new_cards.insert(group.id.clone())
             {
                 return Err(Fault::plan(format!("卡片类型 {} 无效或重复。", group.id)));
             }
-            self.contributions.cards.push(group);
         }
-        for s in c.snippets {
+        for s in &c.snippets {
             if !short(&s.title, 60)
                 || s.body.is_empty()
                 || s.body.len() > 64_000
                 || s.body.contains(['\0', '\r'])
-                || self
-                    .contributions
-                    .snippets
-                    .iter()
-                    .any(|x| x.title == s.title)
+                || self.titles.contains(&s.title)
+                || !new_titles.insert(s.title.clone())
             {
                 return Err(Fault::plan(format!("模板 {} 无效或重名。", s.title)));
             }
-            self.contributions.snippets.push(s);
         }
+        self.card_ids.extend(new_cards);
+        self.titles.extend(new_titles);
+        self.cards.extend(c.cards);
+        self.snippets.extend(c.snippets);
         Ok(())
     }
 }
@@ -247,6 +262,33 @@ impl Plan {
     }
 }
 
+struct Pending {
+    module: Module,
+    version: Version,
+    remaining: usize,
+}
+
+// Every blocked node has a blocked dependency. Following the first such edge
+// must revisit a node. Discard the path leading up to the actual cycle.
+fn dependency_cycle<'a>(pending: &'a BTreeMap<String, Pending>, mut id: &'a str) -> Fault {
+    let mut path = Vec::new();
+    let mut seen = HashMap::new();
+    loop {
+        if let Some(start) = seen.insert(id, path.len()) {
+            path.push(id);
+            return Fault::plan(format!("存在循环依赖，{}。", path[start..].join(" → ")));
+        }
+        path.push(id);
+        id = pending[id]
+            .module
+            .manifest
+            .requires
+            .keys()
+            .find(|dependency| pending.contains_key(*dependency))
+            .expect("blocked module has an unresolved dependency");
+    }
+}
+
 #[derive(Default)]
 pub struct Registry {
     entries: Vec<(Module, BTreeSet<String>)>,
@@ -265,6 +307,7 @@ impl Registry {
             .map(|e| e.map(|x| x.path()))
             .collect::<std::io::Result<Vec<_>>>()?;
         files.sort();
+        let mut staged = Self::default();
         for path in files
             .into_iter()
             .filter(|p| p.extension().is_some_and(|e| e == "json"))
@@ -281,18 +324,17 @@ impl Registry {
             if !ext.manifest.id.starts_with("ext.") || ext.manifest.id.len() == 4 {
                 return Err(Fault::plan("外部扩展必须使用 ext. 前缀。"));
             }
-            self.register(
+            staged.register(
                 Module::new(ext.manifest, move |b| b.contribute(ext.contributions)),
                 &["cards.contribute", "snippets.contribute"],
             );
         }
+        self.entries.extend(staged.entries);
         Ok(())
     }
 
-    pub fn compile(self) -> Result<Plan> {
-        let start = Instant::now();
+    fn resolve(self) -> Result<Vec<Module>> {
         let mut pending = BTreeMap::new();
-        let mut versions = BTreeMap::new();
         for (module, grants) in self.entries {
             let m = &module.manifest;
             if !valid_id(&m.id) || !short(&m.name, 60) || m.api != API_VERSION {
@@ -306,50 +348,66 @@ impl Registry {
             }
             let v = Version::parse(&m.version)
                 .map_err(|_| Fault::plan(format!("{} 的版本号无效。", m.id)))?;
-            if versions.insert(m.id.clone(), v).is_some() {
+            if pending.contains_key(&m.id) {
                 return Err(Fault::plan(format!("重复模块 {}。", m.id)));
             }
-            pending.insert(m.id.clone(), module);
+            pending.insert(
+                m.id.clone(),
+                Pending {
+                    version: v,
+                    remaining: m.requires.len(),
+                    module,
+                },
+            );
         }
-        for module in pending.values() {
-            let m = &module.manifest;
+        let mut dependents: HashMap<String, Vec<String>> = HashMap::new();
+        let mut ready = BTreeSet::new();
+        for node in pending.values() {
+            let m = &node.module.manifest;
+            if node.remaining == 0 {
+                ready.insert(m.id.clone());
+            }
             for (id, req) in &m.requires {
-                let v = versions
+                let v = &pending
                     .get(id)
-                    .ok_or_else(|| Fault::plan(format!("{} 缺少依赖 {id}。", m.id)))?;
+                    .ok_or_else(|| Fault::plan(format!("{} 缺少依赖 {id}。", m.id)))?
+                    .version;
                 if !VersionReq::parse(req).is_ok_and(|r| r.matches(v)) {
                     return Err(Fault::plan(format!(
                         "{} 需要 {id} {req}，已安装 {v}。",
                         m.id
                     )));
                 }
+                dependents.entry(id.clone()).or_default().push(m.id.clone());
             }
         }
-        // Deterministic topological order, lexicographic tie-break, no setup on an invalid graph.
-        let mut order = Vec::new();
-        while !pending.is_empty() {
-            let ready = pending.iter().find(|(_, m)| {
-                m.manifest
-                    .requires
-                    .keys()
-                    .all(|id| !pending.contains_key(id))
-            });
-            let Some((id, _)) = ready else {
-                return Err(Fault::plan(format!(
-                    "存在循环依赖，无法装配 {}",
-                    pending.keys().cloned().collect::<Vec<_>>().join("、")
-                )));
-            };
-            let id = id.clone();
-            order.push(pending.remove(&id).expect("key from pending"));
+        // Process every edge once. Newly ready modules compete with existing
+        // ones in the same lexicographic order, independent of registration.
+        let mut order = Vec::with_capacity(pending.len());
+        while let Some(id) = ready.pop_first() {
+            let node = pending.remove(&id).expect("ready module");
+            order.push(node.module);
+            for child in dependents.remove(&id).unwrap_or_default() {
+                let node = pending.get_mut(&child).expect("dependent module");
+                node.remaining -= 1;
+                if node.remaining == 0 {
+                    ready.insert(child);
+                }
+            }
         }
-        let mut modules = Vec::new();
+        if let Some((id, _)) = pending.first_key_value() {
+            return Err(dependency_cycle(&pending, id));
+        }
+        Ok(order)
+    }
+
+    pub fn compile(self) -> Result<Plan> {
+        let start = Instant::now();
+        let order = self.resolve()?;
+        let mut modules = Vec::with_capacity(order.len());
         let mut services = BTreeMap::new();
         let mut endpoints = HashMap::new();
-        let mut contributions = Contributions {
-            cards: vec![],
-            snippets: vec![],
-        };
+        let mut contributions = ExtensionPoints::default();
         for module in order {
             let begin = Instant::now();
             let mut binder = Binder {
@@ -367,6 +425,10 @@ impl Registry {
                 micros: begin.elapsed().as_micros() as u64,
             });
         }
+        let contributions = Contributions {
+            cards: contributions.cards,
+            snippets: contributions.snippets,
+        };
         let contract: Vec<_> = modules.iter().map(|m| (&m.manifest, &m.methods)).collect();
         let schemas: BTreeMap<_, _> = endpoints
             .iter()

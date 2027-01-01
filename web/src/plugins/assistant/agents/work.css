@@ -105,6 +105,17 @@
 .work-detail > div {
   margin-block: 3px;
 }
+.work-sources {
+  flex-wrap: wrap;
+}
+.work-sources small {
+  margin-right: auto;
+}
+@media (pointer: coarse) {
+  .work-sources .work-action {
+    min-height: 36px;
+  }
+}
 .work-detail > div svg {
   color: var(--thread-ink);
 }

@@ -3,7 +3,10 @@
 //! Both implementations run against the same corpus.
 use crate::{Result, model::*, store};
 use rusqlite::Connection;
-use std::{borrow::Cow, collections::BTreeMap};
+use std::{
+    borrow::Cow,
+    collections::{BTreeMap, HashMap},
+};
 
 // A slash is a necessary condition, including when the two halves of a
 // delimiter lie in different Rope chunks. Checking single chars allows
@@ -108,30 +111,30 @@ pub fn margins(chapter: &str, text: &str) -> Vec<Margin> {
 /// the editor and replaces these saved entries as soon as the author types.
 pub fn notes(db: &Connection, id: Id) -> Result<Margins> {
     let p = store::open(db, &id.id)?;
-    let mut by_chapter = BTreeMap::new();
-    let mut stmt=db.prepare_cached("SELECT chapter,body FROM bodies WHERE project=?1 AND (instr(body,'/') OR instr(body,'／'))")?;
+    let mut by_chapter = HashMap::new();
+    let mut stmt = db.prepare_cached(
+        "SELECT chapter,body FROM bodies WHERE project=?1 AND (instr(body,'/') OR instr(body,'／'))",
+    )?;
     let mut rows = stmt.query([&id.id])?;
     while let Some(row) = rows.next()? {
         let chapter: String = row.get(0)?;
-        let items = margins(&chapter, &row.get::<_, String>(1)?);
+        let body = row.get_ref(1)?.as_str().map_err(rusqlite::Error::from)?;
+        let items = margins(&chapter, body);
         if !items.is_empty() {
             by_chapter.insert(chapter, items);
         }
     }
+    let mut titles = BTreeMap::new();
+    let mut notes = Vec::new();
+    for chapter in p.doc.chapters {
+        if let Some(items) = by_chapter.remove(&chapter.id) {
+            titles.insert(chapter.id, chapter.title);
+            notes.extend(items);
+        }
+    }
     Ok(Margins {
         revision: p.revision,
-        titles: p
-            .doc
-            .chapters
-            .iter()
-            .filter(|c| by_chapter.contains_key(&c.id))
-            .map(|c| (c.id.clone(), c.title.clone()))
-            .collect(),
-        notes: p
-            .doc
-            .chapters
-            .iter()
-            .flat_map(|c| by_chapter.remove(&c.id).unwrap_or_default())
-            .collect(),
+        titles,
+        notes,
     })
 }

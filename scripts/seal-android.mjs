@@ -1,5 +1,6 @@
 // Preview signing is intentionally separate from any store credentials.
 import { execFileSync } from "node:child_process";
+import { recordPackage } from "./release.mjs";
 import { createHash, randomBytes } from "node:crypto";
 import {
   chmodSync,
@@ -89,6 +90,24 @@ function verifyLibraries(apk) {
   }
 }
 verifyLibraries(input);
+// The release shrinker may drop JNI-only methods even though Gradle succeeds.
+// Check the actual APK before touching any signing credentials.
+const dex = execFileSync(join(tools, exe("dexdump")), [input], {
+  encoding: "utf8",
+  maxBuffer: 64 * 1024 * 1024,
+}).replace(/\s+/g, " ");
+for (const [owner, method, signature] of [
+  ["TauriActivity", "getPluginManager", "()Lapp/tauri/plugin/PluginManager;"],
+  ["InstallUpdatePlugin", "install", "(Lapp/tauri/plugin/Invoke;)V"],
+  ["PaperPlugin", "appearance", "(Lapp/tauri/plugin/Invoke;)V"],
+]) {
+  if (
+    !dex.includes(
+      `(in Lstudio/yanzhou/writer/${owner};) name : '${method}' type : '${signature}'`,
+    )
+  )
+    throw Error(`APK 缺少 ${owner}.${method}，请检查 R8 保留规则。`);
+}
 mkdirSync(release, { recursive: true });
 const run = (binary, args, passphrase) =>
   execFileSync(binary, args, {
@@ -161,18 +180,48 @@ sign(
   temp,
   input,
 );
-sign("verify", "--verbose", "--print-certs", temp);
+const verification = execFileSync(
+  java("java"),
+  [
+    "-jar",
+    join(tools, "lib", "apksigner.jar"),
+    "verify",
+    "--verbose",
+    "--print-certs",
+    temp,
+  ],
+  { encoding: "utf8" },
+);
+const certificate = verification
+  .match(/certificate SHA-256 digest: ([0-9a-f]{64})/i)?.[1]
+  ?.toLowerCase();
+if (!certificate) throw Error("未能核对安卓签名证书。");
 run(join(tools, exe("zipalign")), ["-c", "-P", "16", "4", temp]);
 const data = execFileSync(join(tools, exe("aapt")), ["dump", "badging", temp], {
   encoding: "utf8",
 });
 const abis = data.split("\n").find((line) => line.startsWith("native-code:"));
+const config = JSON.parse(
+  readFileSync(join(root, "crates/desktop/tauri.conf.json"), "utf8"),
+);
+const [major, minor, patch] = config.version.split(".").map(Number);
+const code = major * 1_000_000 + minor * 1_000 + patch;
+if (
+  !/^sdkVersion:'34'$/m.test(data) ||
+  Number(data.match(/^targetSdkVersion:'(\d+)'/m)?.[1] ?? 0) < 36 ||
+  !data.includes("versionCode='" + code + "'") ||
+  !data.includes("versionName='" + config.version + "'")
+)
+  throw Error(
+    "APK 版本不符，最低版本必须是 Android 14，目标至少为 Android 16。",
+  );
 if (
   !data.includes("package: name='studio.yanzhou.writer'") ||
+  !data.includes("android.permission.REQUEST_INSTALL_PACKAGES") ||
   !abis?.includes("'arm64-v8a'") ||
   !abis.includes("'x86_64'")
 )
-  throw Error("APK 的应用标识或 CPU 架构不匹配。");
+  throw Error("APK 的应用标识、更新权限或 CPU 架构不匹配。");
 if (
   data.includes("application-debuggable") ||
   /android\.permission\.(?:MANAGE_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE|SYSTEM_ALERT_WINDOW)/.test(
@@ -188,4 +237,5 @@ writeFileSync(
     basename(target) +
     "\n",
 );
+recordPackage(basename(target), certificate);
 console.log(abis + "\n已生成本机预览签名安装包 " + target);

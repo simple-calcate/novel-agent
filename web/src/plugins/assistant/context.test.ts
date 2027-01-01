@@ -1,6 +1,13 @@
 import { Text } from "@codemirror/state";
 import { describe, expect, it } from "vitest";
-import { chapterPage, privateAccess, selectionText } from "./context";
+import {
+  around,
+  chapterPage,
+  markPlace,
+  matchesPlace,
+  privateAccess,
+  selectionText,
+} from "./context";
 import { prose } from "../../editor/notation";
 
 describe("分享前先识别完整的原段", () => {
@@ -13,6 +20,31 @@ describe("分享前先识别完整的原段", () => {
     from: source.indexOf("念头"),
     to: doc.length,
   };
+  it("对话只保留选段，采纳仍核对原文版本、作品、章节和光标", () => {
+    const noSelection = markPlace({ ...at, to: at.from });
+    expect(noSelection).not.toHaveProperty("doc");
+    expect(noSelection.selection).toBeUndefined();
+    const selected = {
+      ...at,
+      from: source.indexOf("河"),
+      to: source.indexOf("。") + 1,
+    };
+    const mark = markPlace(selected);
+    expect(mark.selection?.toString()).toBe("河上🌊。");
+    expect(mark.line).toBe(2);
+    expect(matchesPlace(mark, selected)).toBe(true);
+    expect(markPlace(selected).edition).toBe(mark.edition);
+    expect(matchesPlace(mark)).toBe(false);
+    for (const changed of [
+      { book: "other" },
+      { chapter: "other" },
+      { from: 3 },
+      { to: 7 },
+      { doc: Text.of(source.split("\n")) },
+      { doc: doc.replace(0, 1, Text.of(["新"])) },
+    ])
+      expect(matchesPlace(mark, { ...selected, ...changed })).toBe(false);
+  });
   it("选区从思路中间开始，或在思路中间结束", () => {
     const access = { ...privateAccess, context: "selection" as const };
     expect(selectionText(at, access)).toBe("河上🌊。 \n阿照。");
@@ -52,5 +84,23 @@ describe("分享前先识别完整的原段", () => {
     }
     expect(chapterPage(source, true, 0).text).toContain("（思路）秘密");
     expect(chapterPage(source, false, 1e9).text).toBe("");
+  });
+  it("附近正文按完整字符计算，长行不会把罕见人名切成半个字符", () => {
+    const text = "𠮷".repeat(2421) + "闸门打开。" + "🌊".repeat(1800);
+    const from = text.indexOf("闸");
+    const doc = Text.of([text + " // 绝密", "🌫".repeat(400)]);
+    const excerpt = selectionText(
+      { ...at, doc, from, to: from },
+      {
+        ...privateAccess,
+        context: "nearby",
+      },
+    );
+    expect(excerpt).toContain("闸门打开。");
+    expect(Array.from(excerpt)).toHaveLength(2000);
+    expect(excerpt).not.toMatch(/绝密|[\ud800-\udfff]/u);
+    expect(around("🌊潮🌊水🌙", 1, 3, 2)).toBe("🌊潮🌊");
+    expect(around("🌊潮🌊水🌙", 6, 3, 2)).toBe("🌊水🌙");
+    expect(around("🌊潮🌊水🌙", 8, 2, 6)).toBe("水🌙");
   });
 });

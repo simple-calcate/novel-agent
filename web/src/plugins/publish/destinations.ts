@@ -1,5 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
-import { native } from "../../host/bridge";
+import { openExternal } from "../../host/bridge";
 import type { PublicationStage, Typesetting } from "../../host/protocol";
 
 export const sites = {
@@ -63,8 +62,7 @@ export function address(raw: string) {
 export async function openWebsite(raw: string) {
   const url = address(raw);
   if (!url) throw Error("请输入不含账号或密码的 HTTPS 网址。");
-  if (native) return invoke<void>("open_portal", { address: url.href });
-  window.open(url.href, "_blank", "noopener,noreferrer");
+  return openExternal(url);
 }
 
 export function checks(

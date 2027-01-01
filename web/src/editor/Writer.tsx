@@ -59,7 +59,8 @@ import {
 import { CardPanel, Timeline } from "../shared/Notebook";
 import { ChapterWindow } from "../shared/ChapterWindow";
 import "./writer.css";
-import { prose, definition } from "./notation";
+import { TouchTools } from "./TouchTools";
+import { prose } from "./notation";
 
 const ChapterRow = memo(function ChapterRow({
   studio,
@@ -165,11 +166,7 @@ export function ChapterPanel({ studio }: Props) {
   const { project } = useStudio(studio);
   const [filter, set] = useState("");
   const refs = studio.buffer.references;
-  const notes = useSyncExternalStore(refs.subscribe, refs.notes);
-  const outlines = useMemo(
-    () => notes.filter((n) => definition(n.text)?.kind === "outline").length,
-    [notes],
-  );
+  const outlines = useSyncExternalStore(refs.subscribe, refs.outlines);
   const [search, toggle] = useState(false);
   if (!project) return null;
   const { details, chapters, active } = project.doc;
@@ -237,8 +234,7 @@ export function ChapterPanel({ studio }: Props) {
         <AlignJustify size={16} />
         章节大纲
         <span className="spacer" />
-        {outlines +
-          project.doc.cards.filter((c) => c.category === "outline").length}
+        {outlines}
       </button>
     </section>
   );
@@ -394,7 +390,7 @@ export function TextSurface({ studio }: Props) {
       />
       {reading && <section className="editor-mount clean-sheet" ref={reader} />}
       {fresh && !reading && (
-        <div className="first-help">
+        <div className="first-help" data-writing="hint">
           <ImportButton studio={studio} className="entry-link" />
           <span className="divider" />
           <button
@@ -415,13 +411,13 @@ export function EditingTools({ studio }: Props) {
     <>
       <IconButton
         icon={Undo2}
-        label="撤销 (Ctrl Z)"
+        label={touchInput ? "撤销" : "撤销 (Ctrl Z)"}
         disabled={!canUndo}
         onClick={() => studio.buffer.undo()}
       />
       <IconButton
         icon={Redo2}
-        label="重做 (Ctrl Shift Z)"
+        label={touchInput ? "重做" : "重做 (Ctrl Shift Z)"}
         disabled={!canRedo}
         onClick={() => studio.buffer.redo()}
       />
@@ -451,7 +447,7 @@ export function MoreTools({ studio }: Props) {
   const { project } = useStudio(studio);
   if (!project) return null;
   return (
-    <Menu label="更多写作选项">
+    <Menu label="更多写作选项" menuClass={touchInput ? "touch-more" : ""}>
       <MenuItem icon={MessageSquareText} onClick={() => studio.assistant(true)}>
         写作助手　{studio.keyLabel("assistant")}
       </MenuItem>
@@ -470,6 +466,11 @@ export function MoreTools({ studio }: Props) {
       >
         文字排版
       </MenuItem>
+      {touchInput && (
+        <MenuItem icon={Search} onClick={() => studio.show({ type: "search" })}>
+          全局搜索
+        </MenuItem>
+      )}
       <hr />
       <MenuItem
         icon={BookOpen}
@@ -489,6 +490,14 @@ export function MoreTools({ studio }: Props) {
       <MenuItem icon={MessageSquareText} onClick={() => studio.comment()}>
         另起一段思路　{studio.keyLabel("thought")}
       </MenuItem>
+      {touchInput && (
+        <MenuItem
+          icon={History}
+          onClick={() => studio.confirmTracking(project)}
+        >
+          {project.recording ? "暂停轨迹记录" : "开启轨迹记录"}
+        </MenuItem>
+      )}
       {project.recording && (
         <MenuItem
           icon={Bookmark}
@@ -520,8 +529,16 @@ export function MoreTools({ studio }: Props) {
         设置
       </MenuItem>
       <MenuItem icon={CircleHelp} onClick={() => studio.show({ type: "help" })}>
-        快捷键
+        {touchInput ? "自定义底栏" : "快捷键"}
       </MenuItem>
+      {touchInput && (
+        <MenuItem
+          icon={BookOpen}
+          onClick={() => studio.show({ type: "settings", tab: "about" })}
+        >
+          关于砚舟
+        </MenuItem>
+      )}
     </Menu>
   );
 }
@@ -534,7 +551,7 @@ export function WriterStatus({ studio }: Props) {
     studio.buffer.view?.state.selection.main.empty === false;
   const usedNote = useRef(false);
   useEffect(() => {
-    if (!prefs.writingHint) {
+    if (touchInput || !prefs.writingHint) {
       usedNote.current = false;
       return;
     }
@@ -557,6 +574,7 @@ export function WriterStatus({ studio }: Props) {
   return (
     <footer
       className="writer-status"
+      data-writing="status"
       data-touch={touchInput || undefined}
       data-next={showNext || undefined}
     >
@@ -592,7 +610,7 @@ export function WriterStatus({ studio }: Props) {
           {prefs.paragraphMode === "think" ? "续正文" : "写思路"}
         </button>
       )}
-      <span>本章 {number(words)} 字</span>
+      <span className="chapter-count">本章 {number(words)} 字</span>
       {growth?.enabled && (
         <button
           className="today-written optional"
@@ -706,6 +724,18 @@ export function WriterStatus({ studio }: Props) {
         <i className={"dot" + (project.recording ? "" : " off")} />
         {project.recording ? "轨迹记录中" : "记录已关闭"}
       </button>
+      {touchInput && (
+        <TouchTools
+          studio={studio}
+          compact={
+            !!selected ||
+            thoughtSelected ||
+            !!studio.get().returnTo ||
+            studio.get().status.state === "error" ||
+            !studio.get().status.durable
+          }
+        />
+      )}
       <SaveStatus studio={studio} />
     </footer>
   );
@@ -759,14 +789,31 @@ export function SideTools({
   );
 }
 export function LeaveFocus({ studio }: Props) {
+  const { prefs } = useStudio(studio);
   return (
-    <button
-      className="leave-focus btn small"
-      onClick={() => studio.toggleFocus()}
-    >
-      <Minimize2 size={15} />
-      退出专注 <kbd>Esc</kbd>
-    </button>
+    <>
+      {touchInput && (
+        <button
+          className="touch-focus-action next-paragraph"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() =>
+            prefs.paragraphMode === "think"
+              ? studio.buffer.paragraph(true)
+              : studio.comment()
+          }
+        >
+          <CornerDownLeft size={14} />
+          {prefs.paragraphMode === "think" ? "续正文" : "写思路"}
+        </button>
+      )}
+      <button
+        className="leave-focus btn small"
+        onClick={() => studio.toggleFocus()}
+      >
+        <Minimize2 size={15} />
+        退出专注 {!touchInput && <kbd>Esc</kbd>}
+      </button>
+    </>
   );
 }
 export function PublishButton({ studio }: Props) {
@@ -802,11 +849,11 @@ export function ReadingHeader({ studio }: Props) {
     <header className="writer-top reading-top">
       <button className="btn small" onClick={() => studio.read()}>
         <PencilLine size={16} />
-        继续写作 <kbd>Esc</kbd>
+        继续写作 {!touchInput && <kbd>Esc</kbd>}
       </button>
       <span className="spacer" />
       <span className="reader-label">
-        只看正文 <small>双击原句可回到文中修改</small>
+        只看正文 {!touchInput && <small>双击原句可回到文中修改</small>}
       </span>
       <span className="spacer" />
       <button className="btn small" onClick={() => void copy()}>
@@ -825,22 +872,18 @@ export function ReadingHeader({ studio }: Props) {
   );
 }
 export function Writer({ studio }: Props) {
-  const { project, prefs, panel, focus, reading } = useStudio(studio);
+  const { project, panel, focus, reading } = useStudio(studio);
   if (!project) return null;
   const chapterName = project.doc.chapters.find(
     (c) => c.id === project.doc.active,
   )?.title;
-  const toggle = () =>
-    window.matchMedia("(max-width: 830px)").matches
-      ? studio.togglePanel("chapters")
-      : studio.preferences({ sidebar: !prefs.sidebar });
   return (
     <div className={"writer" + (focus ? " focusing" : "")}>
       {reading ? (
         <ReadingHeader studio={studio} />
       ) : (
         !focus && (
-          <header className="writer-top">
+          <header className="writer-top" data-writing="toolbar">
             <button
               className="to-library"
               onClick={() => void studio.go("library")}
@@ -851,7 +894,11 @@ export function Writer({ studio }: Props) {
               <span>书房</span>
             </button>
             <span className="divider" />
-            <IconButton icon={PanelLeft} label="切换目录" onClick={toggle} />
+            <IconButton
+              icon={PanelLeft}
+              label="切换目录"
+              onClick={studio.toggleCatalog}
+            />
             <TitleEdit
               studio={studio}
               key={project.doc.id}
@@ -926,7 +973,7 @@ export function WritingArea({ studio }: Props) {
     <>
       <div className="writing-area">
         {prefs.sidebar && !focus && !reading && (
-          <aside className="chapter-side">
+          <aside className="chapter-side" data-writing="sidebar">
             <ChapterPanel studio={studio} />
           </aside>
         )}

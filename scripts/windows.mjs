@@ -1,5 +1,6 @@
 // Pack a named set of binaries and instructions. Nothing in the user's
 // profile, extension directory or test library belongs in the zip.
+import { recordPackage } from "./release.mjs";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -105,6 +106,7 @@ try {
   const dest = join(out, zip);
   renameSync(join(temp, zip), dest);
   checksum(dest, zip);
+  recordPackage(zip);
   console.log("已生成 Windows x64 压缩包 " + dest);
 } finally {
   rmSync(temp, { recursive: true, force: true });
@@ -144,5 +146,6 @@ if (!process.argv.includes("--zip-only")) {
   copyFileSync(join(source, "bundle", "nsis", file), pending);
   renameSync(pending, dest);
   checksum(dest, setup);
+  recordPackage(setup);
   console.log("已生成简体中文安装程序 " + dest);
 }

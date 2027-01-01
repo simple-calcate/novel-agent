@@ -6,7 +6,8 @@
       name="viewport"
       content="width=device-width,initial-scale=1,viewport-fit=cover"
     />
-    <meta name="theme-color" content="#f7f7f3" />
+    <meta name="theme-color" content="#fbfaf7" />
+    <script src="/paper.js"></script>
     <link rel="icon" href="/mark.svg" type="image/svg+xml" />
     <link
       rel="preload"
@@ -48,6 +49,13 @@
         font-size: 13px;
         color: #65756a;
         letter-spacing: 1px;
+      }
+      :root[data-theme="night"] #boot-screen {
+        background: #1b2221;
+        color: #a4d2bc;
+      }
+      :root[data-theme="night"] #boot-screen span {
+        color: #a1afa8;
       }
       #boot-screen.ready {
         opacity: 0;

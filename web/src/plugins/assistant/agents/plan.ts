@@ -1,4 +1,5 @@
 import { limit } from "../context";
+import { handoff } from "./history";
 import { speakingAs, type Profile } from "../portrait/profile";
 import type { Message } from "../connection";
 
@@ -44,6 +45,10 @@ export type Role = keyof typeof roles;
 export type Assignment = { role: Role; goal: string };
 export type Plan = { series: boolean; tasks: Assignment[] };
 export type Mode = "auto" | "talk" | "plan" | "single";
+// Dropping the target of a draft must not turn quoted instructions into
+// a command just because permissions changed in either window.
+export const untargetedMode = (mode: Mode): Mode =>
+  mode === "talk" ? mode : "auto";
 export const modes: Record<Mode, string> = {
   auto: "自动分工",
   talk: "只聊聊",
@@ -220,11 +225,7 @@ export function clarification(text: string): Question | undefined {
 }
 export const askProtocol =
   '缺少必须由作者决定的关键信息且无法合理假设时，暂停并仅输出 {"askAuthor":"要问作者的一句话","choices":["可选答案一","可选答案二"]}，至多三个选项。普通情况直接工作，不要每一步都询问。';
-export function planner(
-  profile: Profile,
-  question: string,
-  history: Message[],
-): Message[] {
+export function planner(profile: Profile, question: string): Message[] {
   return [
     {
       role: "system",
@@ -238,7 +239,6 @@ export function planner(
         ) +
         '。只输出 JSON，例如 {"series":false,"tasks":[{"role":"person","goal":"核对女主角的动机"},{"role":"time","goal":"核对三个事件的先后关系"}]}。每个 goal 限 420 字，保留作者的约束。',
     },
-    ...history.slice(-4),
     { role: "user", content: question },
   ];
 }
@@ -260,7 +260,7 @@ export function mergePrompt(
         question +
         "\n\n子对话交回的材料\n" +
         JSON.stringify(
-          outputs.map((o) => ({ ...o, answer: limit(o.answer, 6000) })),
+          outputs.map((o) => ({ ...o, answer: handoff(o.answer, 6000) })),
         ),
     },
   ];

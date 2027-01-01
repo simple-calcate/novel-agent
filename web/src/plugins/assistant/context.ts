@@ -5,27 +5,79 @@ export type Access = {
   prose: boolean;
   materials: boolean;
   notes: boolean;
+  followups?: boolean;
 };
 export const privateAccess: Access = {
   context: "none",
   prose: false,
   materials: false,
   notes: false,
+  followups: false,
 };
-export type Place = {
+type Position = {
   book: string;
   chapter: string;
   from: number;
   to: number;
-  doc: Text;
 };
+export type Cursor = Position & { doc: Text };
+export type Place = Position & {
+  line: number;
+  edition: symbol;
+  selection?: Text;
+};
+
+// A conversation can outlive many chapters. Preserve precise document
+// identity for acceptance without pinning every prior CodeMirror document.
+const editions = new WeakMap<Text, symbol>();
+export function markPlace({ doc, ...point }: Cursor): Place {
+  let edition = editions.get(doc);
+  if (!edition) {
+    edition = Symbol();
+    editions.set(doc, edition);
+  }
+  const { from, to } = point;
+  return {
+    ...point,
+    line: doc.lineAt(from).number,
+    edition,
+    selection: from === to ? undefined : doc.slice(from, to),
+  };
+}
+export function matchesPlace(place: Place, now?: Cursor): now is Cursor {
+  return (
+    !!now &&
+    now.book === place.book &&
+    now.chapter === place.chapter &&
+    editions.get(now.doc) === place.edition &&
+    now.from === place.from &&
+    now.to === place.to
+  );
+}
 export const limit = (s: string, n: number) =>
   Array.from(s.slice(0, n * 2))
     .slice(0, n)
     .join("");
+// CodeMirror and RegExp use UTF-16 offsets. Count the returned excerpt in
+// code points without allocating a character array for the whole manuscript.
+export function around(text: string, at: number, size: number, before: number) {
+  at = Math.min(text.length, Math.max(0, at));
+  if (at && /[\udc00-\udfff]/u.test(text[at] ?? "")) at--;
+  const left = Array.from(text.slice(Math.max(0, at - size * 2), at));
+  const right = Array.from(text.slice(at, at + size * 2));
+  const take = Math.min(
+    size,
+    left.length,
+    Math.max(before, size - right.length),
+  );
+  return (
+    left.slice(left.length - take).join("") +
+    right.slice(0, size - take).join("")
+  );
+}
 // Filter against whole source lines before slicing. A selection may begin
 // halfway through a hidden note, without containing its delimiter.
-export function selectionText(place: Place, access: Access) {
+export function selectionText(place: Cursor, access: Access) {
   const { doc, from, to } = place;
   const near = access.context === "nearby";
   if (access.context === "none" || (!near && from === to)) return "";
@@ -50,18 +102,13 @@ export function selectionText(place: Place, access: Access) {
     }
     if (!text.trim()) continue;
     const cap = near && i > current ? 300 : budget;
-    if (near && i === current && text.length > cap) {
-      const center = from - line.from;
-      const start = Math.max(
-        0,
-        Math.min(text.length - cap, center - Math.floor(cap * 0.8)),
-      );
-      text = text.slice(start, start + cap);
-    }
-    const kept = limit(text, cap);
+    const kept =
+      near && i === current && text.length > cap
+        ? around(text, from - line.from, cap, Math.floor(cap * 0.8))
+        : limit(text, cap);
     if (near) rows.unshift(kept);
     else rows.push(kept);
-    budget -= kept.length + 1;
+    budget -= Array.from(kept).length + 1;
   }
   return rows.join("\n");
 }

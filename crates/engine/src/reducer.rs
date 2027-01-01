@@ -148,6 +148,19 @@ fn edit(rope: &mut Rope, chapter: &mut Chapter, changes: &[Change]) -> Result<()
     Ok(())
 }
 
+/// Both bulk creation and individual insertions validate the same chapter.
+/// The caller checks uniqueness against its own ordered or indexed collection.
+pub(crate) fn new_chapter(id: String, title: String, body: &str) -> Result<Chapter> {
+    check(valid_id(&id), "章节编号无效或重复。")?;
+    check(short(&title, 160), "章名需在 1 到 160 字之间。")?;
+    validate_body(body)?;
+    Ok(Chapter {
+        id,
+        title,
+        words: notation::words(body),
+    })
+}
+
 pub fn apply(doc: &mut Document, buffers: &mut Buffers, op: &Op) -> Result<()> {
     match op {
         Op::Describe { details } => {
@@ -162,23 +175,15 @@ pub fn apply(doc: &mut Document, buffers: &mut Buffers, op: &Op) -> Result<()> {
         } => {
             check(doc.chapters.len() < MAX_CHAPTERS, "章节数量达到上限。")?;
             check(
-                valid_id(id) && !doc.chapters.iter().any(|c| &c.id == id),
+                !doc.chapters.iter().any(|c| &c.id == id),
                 "章节编号无效或重复。",
             )?;
-            check(short(title, 160), "章名需在 1 到 160 字之间。")?;
-            validate_body(body)?;
+            let chapter = new_chapter(id.clone(), title.clone(), body)?;
             let at = match after {
                 Some(other) => index(doc, other)? + 1,
                 None => doc.chapters.len(),
             };
-            doc.chapters.insert(
-                at,
-                Chapter {
-                    id: id.clone(),
-                    title: title.clone(),
-                    words: crate::notation::words(body),
-                },
-            );
+            doc.chapters.insert(at, chapter);
             buffers.insert(id.clone(), Rope::from_str(body));
             doc.active.clone_from(id);
         }

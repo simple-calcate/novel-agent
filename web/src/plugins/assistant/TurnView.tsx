@@ -32,6 +32,8 @@ export type Turn = LocalDesignTurn & {
   drafts: Suggestion[];
   place?: Place;
   work?: WorkView;
+  archived?: string;
+  resolving?: boolean;
   follow?: FollowPage;
   feedback?: string;
   display?: Pick<DisplayReply, "scope" | "change">;
@@ -41,6 +43,7 @@ type Actions = {
   direct: (target: Target) => void;
   handle: (job: string, action: "stop" | "retry", answer?: string) => void;
   rememberAnswer: (text: string) => void;
+  quote: (source: string, label: "原问" | "答复") => void;
   openPanel: (page?: FollowPage) => void;
   preview: (offer: Offer, question: string, excerpt?: string) => void;
   edit: (p: Profile) => void;
@@ -90,9 +93,35 @@ export const TurnView = memo(function TurnView({
   return (
     <section data-turn={turn.id} className="conversation-turn">
       <p className="author-question">{turn.question}</p>
+      {turn.resolving && <span className="assistant-wait">正在整理话题…</span>}
+      {turn.archived && (
+        <div className="topic-quote">
+          <button
+            type="button"
+            className="link"
+            onClick={() => actions.current.quote(turn.question, "原问")}
+          >
+            引用原问
+          </button>
+          {turn.answer && (
+            <button
+              type="button"
+              className="link"
+              onClick={() => actions.current.quote(turn.answer!, "答复")}
+            >
+              引用答复
+            </button>
+          )}
+        </div>
+      )}
       {turn.work && (
         <WorkLog
           work={turn.work}
+          quote={{
+            question: turn.question,
+            answer: turn.answer,
+            put: (source, label) => actions.current.quote(source, label),
+          }}
           guide={(target) => actions.current.direct(target)}
           stop={(job) => actions.current.handle(job, "stop")}
           retry={(job) => actions.current.handle(job, "retry")}

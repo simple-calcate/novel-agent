@@ -1,3 +1,4 @@
+import { native, touchInput } from "../../host/bridge";
 import {
   ArrowLeft,
   ArrowRight,
@@ -20,6 +21,7 @@ import { useEffect, useRef, useState } from "react";
 import { clearArt, readArt, setArt } from "../../host/artwork";
 import type { Desk, Summary } from "../../host/protocol";
 import { type Props, useStudio } from "../../host/studio";
+import { useOpening } from "./useOpening";
 import { LakeWriter } from "./LakeWriter";
 import { BookMenu, useDesk } from "../../shared/Library";
 import {
@@ -53,7 +55,8 @@ function Masthead({ studio }: Props) {
             aria-label={name}
             title={name}
             aria-current={
-              page === id || (page === "shelf" && id === "library")
+              page === id ||
+              ((page === "shelf" || page === "write") && id === "library")
                 ? "page"
                 : undefined
             }
@@ -218,10 +221,10 @@ function CoverLeaf({ studio, book, desk }: Leaf) {
   );
 }
 
-function Compass({ studio, book, desk }: Leaf) {
+type Write = { write: () => void };
+function Compass({ studio, book, desk, write }: Leaf & Write) {
   const { slots, names } = actions(studio);
   const primary = useRef<HTMLButtonElement>(null);
-  const write = () => (book ? studio.open(book.id) : studio.blank());
   async function visit(kind: string) {
     if (kind === "page:publish") return studio.go("publish");
     if (kind === "page:history") return studio.go("history", book?.id);
@@ -239,6 +242,7 @@ function Compass({ studio, book, desk }: Leaf) {
         e.ctrlKey ||
         e.shiftKey ||
         e.metaKey ||
+        s.page !== "library" ||
         s.modal ||
         s.busy ||
         s.assistantOpen ||
@@ -255,15 +259,28 @@ function Compass({ studio, book, desk }: Leaf) {
   }, [studio]);
   const chapter = book?.lastChapter || "第一章";
   return (
-    <nav className="lake-compass" aria-label="继续创作">
+    <nav
+      className="lake-compass"
+      aria-label="继续创作"
+      onAnimationEnd={(event) => {
+        // On touch there is no hover lead time. Let the entrance finish
+        // before using idle time to prepare the editor on the device.
+        if ((native || touchInput) && event.animationName === "place-orbit")
+          window.requestIdleCallback?.(() => {
+            if (primary.current) studio.prepareWriting();
+          });
+      }}
+    >
       <Orbit />
       <button
         className="lake-write"
         ref={primary}
         aria-label="写正文"
-        aria-keyshortcuts="Enter"
-        title={"写正文 · " + chapter + " (Enter)"}
-        onClick={() => void write()}
+        aria-keyshortcuts={touchInput ? undefined : "Enter"}
+        title={"写正文 · " + chapter + (touchInput ? "" : " (Enter)")}
+        onPointerEnter={studio.prepareWriting}
+        onFocus={studio.prepareWriting}
+        onClick={write}
       >
         <Sign name="write" />
         <b>写正文</b>
@@ -311,77 +328,118 @@ function Compass({ studio, book, desk }: Leaf) {
   );
 }
 
-function Home({ studio }: Props) {
-  const book = studio.deskBook();
+function Home({
+  studio,
+  book,
+  write,
+  parting,
+}: Leaf & Write & { parting: boolean }) {
+  const desk = useDesk(studio, parting ? undefined : book);
   const recent = studio.recentBooks();
   const other = recent.find((item) => item.id !== book?.id);
   return (
     <main className="lake-home">
-      <Ripples />
-      <div className="lake-rim" aria-hidden="true" />
-      <BookSpread studio={studio} key={book?.id} book={book} />
-      <div className="lake-bottom">
-        <button
-          className="shelf-toggle"
-          onClick={() => void studio.go("shelf")}
-        >
-          <LibraryBig size={17} />
-          全部作品
-        </button>
-        {other ? (
+      <div className="lake-actions">
+        <div className="lake-action-leaf" aria-hidden="true">
+          <Ripples />
+        </div>
+        <Compass studio={studio} book={book} desk={desk} write={write} />
+      </div>
+      <div className="lake-cover-leaf">
+        <div className="lake-rim" aria-hidden="true" />
+        <CoverLeaf studio={studio} book={book} desk={desk} />
+        <div className="lake-bottom">
           <button
-            className="lake-other"
-            title={"切换至《" + other.details.title + "》"}
-            onClick={() => studio.update({ deskId: other.id })}
+            className="shelf-toggle"
+            onClick={() => void studio.go("shelf")}
           >
-            <span>{other.details.title}</span> <ArrowRight size={16} />
+            <LibraryBig size={17} />
+            全部作品
           </button>
-        ) : (
-          <ImportButton studio={studio} className="lake-import" />
-        )}
-        <IconButton
-          icon={Plus}
-          label="新建作品"
-          onClick={() => studio.show({ type: "create" })}
-        />
+          {other ? (
+            <button
+              className="lake-other"
+              title={"切换至《" + other.details.title + "》"}
+              onClick={() => studio.update({ deskId: other.id })}
+            >
+              <span>{other.details.title}</span> <ArrowRight size={16} />
+            </button>
+          ) : (
+            <ImportButton studio={studio} className="lake-import" />
+          )}
+          <IconButton
+            icon={Plus}
+            label="新建作品"
+            onClick={() => studio.show({ type: "create" })}
+          />
+        </div>
       </div>
     </main>
   );
 }
-function BookSpread({ studio, book }: Leaf) {
-  const desk = useDesk(studio, book);
+
+export default function LakeView({ studio }: Props) {
+  const {
+    page,
+    book,
+    home,
+    writing,
+    parting,
+    openingHeight,
+    waiting,
+    write,
+    finish,
+  } = useOpening(studio);
   return (
     <>
-      <CoverLeaf studio={studio} book={book} desk={desk} />
-      <Compass studio={studio} book={book} desk={desk} />
-    </>
-  );
-}
-export default function LakeView({ studio }: Props) {
-  const { page, project } = useStudio(studio);
-  if (page === "write" && project) return <LakeWriter studio={studio} />;
-  const home = page === "library";
-  return (
-    <div className={"lake-shell" + (home ? " on-lake" : "")}>
-      <Masthead studio={studio} />
-      {home ? (
-        <Home studio={studio} />
-      ) : (
-        <main key={page} className="lake-page">
-          <div className="lake-content">
-            {page === "trash" && (
-              <button
-                className="btn small"
-                onClick={() => void studio.go("shelf")}
-              >
-                <ArrowLeft size={15} />
-                全部作品
-              </button>
-            )}
-            <WorkspacePage studio={studio} />
-          </div>
-        </main>
+      {(home || parting) && (
+        <div
+          className="lake-shell on-lake"
+          style={parting ? { height: openingHeight } : undefined}
+          inert={parting}
+          aria-hidden={parting || undefined}
+          aria-busy={waiting || undefined}
+          data-entry={parting ? "parting" : waiting ? "waiting" : undefined}
+          onAnimationEnd={(e) => {
+            if (
+              parting &&
+              e.animationName === "lake-open-actions" &&
+              e.target instanceof Element &&
+              e.target.classList.contains("lake-actions")
+            )
+              finish();
+          }}
+        >
+          <Masthead studio={studio} />
+          <Home
+            studio={studio}
+            key={book?.id}
+            book={book}
+            write={write}
+            parting={parting}
+          />
+        </div>
       )}
-    </div>
+      {writing && <LakeWriter studio={studio} />}
+      {!home && !writing && (
+        <div className="lake-shell">
+          <Masthead studio={studio} />
+          <main key={page} className="lake-page">
+            <div className="lake-content">
+              {page === "trash" && (
+                <button
+                  className="btn small"
+                  onClick={() => void studio.go("shelf")}
+                >
+                  <ArrowLeft size={15} />
+                  全部作品
+                </button>
+              )}
+              <WorkspacePage studio={studio} />
+            </div>
+          </main>
+        </div>
+      )}
+    </>
   );
 }

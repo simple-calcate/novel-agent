@@ -61,7 +61,7 @@ test.beforeEach(async ({ page }) => {
       return;
     }
     let raw = "";
-    for await (const part of req) raw += part;
+    for await (const part of req.setEncoding("utf8")) raw += part;
     const reply = (value: unknown) =>
       res
         .writeHead(200, { "Content-Type": "application/json" })

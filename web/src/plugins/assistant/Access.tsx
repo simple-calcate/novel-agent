@@ -28,6 +28,7 @@ export const Access = memo(function Access({
     scope.prose && "可查正文",
     scope.materials && "可查素材",
     scope.notes && "含思路",
+    scope.followups && "关联跟进",
   ].filter(Boolean);
   return (
     <details
@@ -99,7 +100,17 @@ export const Access = memo(function Access({
           />
           在以上范围内包含随文思路
         </label>
-        <small>限本书本次对话。改变授权后，旧对话不再随问题发送。</small>
+        <label>
+          <input
+            type="checkbox"
+            checked={!!scope.followups}
+            onChange={() => onChange({ ...scope, followups: !scope.followups })}
+          />
+          允许参考本话题相关的待跟进事项
+        </label>
+        <small>
+          只接续本书的相关话题。接近窗口上限时整理旧问答。更改分享范围后，旧话题需手动接回。
+        </small>
       </fieldset>
     </details>
   );

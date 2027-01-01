@@ -8,17 +8,23 @@
 
 ## 开始写
 
-打包后的文件都在 `target/release/`，同名的 `.sha256` 可用于核对传输是否完整。
+[下载砚舟 Beta 2](https://github.com/simple-calcate/novel-agent/releases/tag/v0.1.1-beta.2) · [所有版本](https://github.com/simple-calcate/novel-agent/releases)
+
+在发布页按设备选择下面的文件，可用同页的 `SHA256SUMS.txt` 核对下载。自行打包的文件和对应的 `.sha256` 在 `target/release/`。
 
 | 设备 | 打开方式 | 预览 |
 | --- | --- | --- |
 | [Windows x64](docs/windows.md) | 运行 `yanzhou-windows-x64-setup.exe`，或完整解压 `yanzhou-windows-x64.zip` 后打开 `yanzhou.exe` | [停笔后的稿纸](docs/images/windows.png) |
-| [安卓 ARM64 / x86_64](docs/android.md) | 将 `yanzhou-android.apk` 传到手机并安装 | [手机上的停笔小结](docs/images/android-pause.png) |
+| [Android 14+ · ARM64 / x86_64](docs/android.md) | 将 `yanzhou-android.apk` 传到手机并安装，常用动作在「设置 → 触控」更换 | [手机上的停笔小结](docs/images/android-pause.png) |
 | [Linux x86_64](docs/linux.md) | 解压 `yanzhou-linux-x86_64.tar.gz` 后运行 `./yanzhou`。本项目内可直接运行 `./target/release/yanzhou` | [动笔和停笔实录](docs/images/rhythm.mp4) |
 
 Windows 预览版未做发行签名，安装向导会在缺少 WebView2 时引导联网安装。安卓使用本地预览签名。换设备时可通过「导出 → JSON 作品备份」和「导入文稿」另存原稿、思路与素材。两端不会自动同步。
 
+**检查新版**　从 Beta 1 升级需手动安装一次，安卓请保留原应用，直接覆盖安装。自 Beta 2 起，客户端默认每天向 GitHub 检查一次，在[「设置 → 关于」](docs/images/android-about.png)提示。后台下载需要单独开启，安装前由作者确认。详见[更新、校验和备份](docs/updates.md)。
+
 新书房默认打开[「镜湖」](docs/images/opening.png)。**按 Enter 或点「写正文」**，有近作时回到上次的章和光标，没有作品时打开空白稿纸。直接输入，书名和章名可以以后再改。没落笔就离开，不会留下空书。
+
+[宽屏实录](docs/images/lake-opening.mp4)里，封面沿金色弧线向左移，右边的入口向右展开，露出上次停笔的那一段。[手机竖屏实录](docs/images/lake-opening-mobile.mp4)展示了上下展开的效果。稿纸出现就能打字，输入、点按和滚动都会让转场立即结束。系统开启「减少动态效果」时直接进入稿纸。
 
 左侧展示当前作品。点书名改书名和简介，没填简介时会尝试显示最近章节的正文片段。左下角能换到另一部近作，其他作品和示例收在「全部作品」。想直接进稿纸，在「设置 → 写作偏好」打开「启动时接着写」。
 
@@ -54,6 +60,7 @@ Windows 预览版未做发行签名，安装向导会在缺少 WebView2 时引�
 
 - **在原段旁补充设定**　选中正文里的「林芷」，按 Alt + 1，在下方直接补「@林芷：…」。原句不动。也可以在思路中用 `#` 记大纲，`&` 记设定，`~` 记时间线，`+` 调出素材和模板。带名字的思路用冒号隔开名字和说明。
 - **随手查阅**　输入标识或用快捷键[查找候选](docs/images/lookup.png)。Tab 接受第一项，用方向键选中后也可按回车。光标停在带虚线的名字上看资料，Ctrl 点击看出处。侧栏会自动汇总[随文思路](docs/images/notes.png)和[故事时间线](docs/images/events.png)。时间线按章节和段落排列。
+- **找回某一句**　按 Ctrl + K 搜索书房。输入关键词，按回车直接打开首条结果，也可以用 ↑↓ 选择。中文输入法选词时不会打开书。换词、继续组词或关闭搜索都会取消上一次的跳转。
 - **选词查出处**　选中「林芷」按 Alt + M，[素材搜索](docs/images/keyboard.png)会带入选词。也可以直接输入关键词。此时按 Alt + 1 到 4 筛选人物、大纲、世界观、时间线，Alt + 5 查看全部。用 ↑↓ 选中，Enter 查看，Esc 收起。跳到注释后按 Alt + ← 回原句继续写，选区也会还原。这些按键跟随个人设置。
 - **通读**　在纯正文上双击想改的句子，回到原稿相应位置。普通编辑模式下复制会带上选中的思路文字。交稿时用「发布」中的「复制正文」或下载本章 TXT。
 - **撤销与重做**　同一作品内缓存最近六章的编辑状态，合计最多一百万个 UTF-16 代码单元。离开作品或重启会清空撤销历史。
@@ -74,11 +81,15 @@ Windows 预览版未做发行签名，安装向导会在缺少 WebView2 时引�
 
 ## 小鹭写作助手
 
-[看 40 秒实操，分工、记伏笔和停笔核对](docs/images/assistant-follow.mp4) · [写作助手使用说明](docs/assistant.md)
+[看 40 秒实操，分工、记伏笔和停笔核对](docs/images/assistant-follow.mp4) · [写作助手使用说明](docs/assistant.md) · [每次能看到什么，哪些设定会保留](docs/assistant-context.md)
 
 按 **Alt + A**，说「分别梳理人物和时间线」。小鹭会把工作分给子对话。可以一边写一边补充「人物这边，信先别拆」，也能问「现在做到哪了」。从开始到采纳，稿纸始终留给你。
 
-收起小鹭，再点头像或按 Alt + A，[接着上次的位置读](docs/assistant.md#收起后接着聊)。[看 25 秒收起和重开实录](docs/images/assistant-history.mp4)。主窗口和桌面小窗都能翻看本次完整问答。聊天只留在当前会话里。
+收起小鹭，再点头像或按 Alt + A，[接着上次的位置读](docs/assistant.md#收起后接着聊)。[看 25 秒收起和重开实录](docs/images/assistant-history.mp4)。主窗口和桌面小窗都能翻看本次完整问答。
+
+**说回一条旧线索。** [看 29 秒实录，铜铃和账本分开聊](docs/images/assistant-topic-return.mp4)。 先聊「沈霜在青桐渡失踪」，再问北城的税案，之后说「回到青桐渡，铜铃是谁留下的？」小鹭会从本书未结束的话题里找回对应的讨论。点头像旁的话题名可以切换、看原文、结束或删除话题。重启后，等你说「继续」才会接着做没完成的分工。
+
+本书的写作问答、摘记和未完成分工默认保存在本机。可在「设置 → 写作助手 → 话题记忆与上下文窗口」关闭。这里也能填入或读取主模型和子模型各自的窗口。接近上限时，本机整理旧问答，为最近的原话和回复留出空间。详见[话题、用量和隐私](docs/assistant-context.md)。
 
 在作品里说「记住，下一章让阿禾在渡口出场」。这件事跟着书走，重开仍在，到了下一章就能看到提醒。只记事可以离线使用。连接模型后，点对话顶栏的 **创作跟进 → 停笔检查**，核对本次会分享的内容，选择检查一次或开启本次对话的自动检查。小鹭会在停笔后核对情节、约定和设定。点建议中的原句能回到原文，是否落实由你确认。
 
@@ -94,7 +105,7 @@ Windows 预览版未做发行签名，安装向导会在缺少 WebView2 时引�
 
 在「设置 → 写作助手」填写兼容 Chat Completions 的服务地址、模型名及所需的密钥。本地服务可用回环 HTTP 地址，远程服务需 HTTPS。没有内置模型。密钥只在当前窗口内存里使用，重开后需重新填写。模型不支持工具时可关闭「工具调用」。
 
-默认发送对话及搭档的名字、口吻和示例。分享选文、允许查阅素材、读章节和包含随文思路都可单独控制。更改范围后，之前的对话不会再随问题发送。服务方可以看到发给它的内容。草稿由你确认后才写入。详见[接入方式、权限和写入规则](docs/assistant.md)。
+默认发送问题、同一话题的相关记录及搭档的名字、口吻和示例。分享选文、查阅素材、读章节、包含随文思路和参考关联跟进各自授权。更改范围后，旧话题须手动接回才能再次使用。服务方可以看到发给它的内容。草稿由你确认后才写入。详见[接入方式、权限和写入规则](docs/assistant.md)。
 
 ## 发到起点、番茄或其他网站
 
@@ -122,7 +133,7 @@ Linux 默认使用 `$XDG_DATA_HOME/studio.yanzhou.writer`，未设置时为 `~/.
 
 编辑过程中，WebView 或浏览器会在本机暂存待确认的操作，确认后清除。若出现保存冲突，请先导出当前章草稿和未同步操作。不要同时在多个窗口修改同一部作品。
 
-**升级前**请退出使用同一书房的所有窗口，复制整个书房目录留底。首次打开旧书房会在事务中升级到数据库版本 5，新增按作品保存的创作跟进清单。从版本 3 升级还会增加发布记录表，更早的版本会整理已有轨迹和每日字数。旧程序无法读取新版本数据库。
+**升级前请先备份。** 桌面端请退出使用同一书房的所有窗口，复制整个书房目录留底。安卓请先[导出作品并核对](docs/android.md#从手机带到电脑)，保留原应用并覆盖安装。Beta 2 首次打开旧书房时会在事务中将数据库升级到版本 7，新增按作品保存的话题、问答、未完成分工和摘记索引。Beta 1 无法打开升级后的书房。
 
 ## 从源码运行
 
@@ -141,13 +152,15 @@ npm run desktop
 | `npm run package:linux` | 打包本机架构的桌面程序、离线工具、扩展示例与[简明用法](docs/linux.md)，输出到 `target/release/` |
 | `npm run package:windows` | 生成 Windows x64 简体中文安装程序、解压版和校验文件。加 `-- --zip-only` 只打解压版 |
 | `npm run package:android` | 初始化 Android 工程并生成[本地签名的通用 APK](docs/android.md#从源码打包) |
+| `npm run contributors` | 用 GitHub CLI 刷新贡献者名单、本地头像和本文末尾的贡献者区 |
+| `npm run release:prepare` 和 `npm run release:verify` | [在本地生成和验证更新清单](docs/updates.md#准备发布)，不会自动上传 |
 | `cargo build --release --locked -p yanzhou-engine --bin yz-data` | 构建离线数据工具 |
 | `npm run check` | 检查接口生成结果、类型、构建、格式、单元测试、Rust 工作区测试和 Clippy |
 | `npx playwright install chromium` 然后 `npm run test:e2e` | 在隔离临时书房中测试真实操作 |
 | `npm run test:native` | Linux 桌面构建后，在具备 WebKitWebDriver 的测试显示器上测试原生进程 |
 | `YANZHOU_TEST_FLOAT=1 YANZHOU_TEST_CLIPBOARD=1 npm run test:native` | 在独立 Linux 测试桌面上额外验证两个窗口、最小化、退出和系统剪贴板，会改动该桌面的剪贴板 |
 | `YANZHOU_TEST_IDLE=1 npm run test:native` | 另用原生时钟实测 30 秒停笔，检查建议、焦点和原稿，可同时开启上面的两个选项 |
-| `npm run bench:ui -- 5000` | 用 Chromium 与临时书房测试 5,000 章的启动、目录和连续输入，读回保存结果 |
+| `npm run bench:ui -- 5000` | 用 Chromium 与临时书房测试 5,000 章的启动、切章、连续输入与交稿预览，读回保存结果 |
 | `npm run bench:ui -- 5000 --history` | 追加 155 轮模拟问答，测输入耗时和重开速度，逐条核对问题并检查回答数量和未发草稿 |
 
 Windows 上打包需安装 [Tauri 的 Windows 构建依赖](https://v2.tauri.app/start/prerequisites/)、MSVC x64 Rust 目标和 PowerShell。也可在 Linux 上交叉打包，需 `x86_64-pc-windows-gnu` Rust 目标、MinGW-w64、7-Zip 和带插件的 NSIS。首次安装程序构建会获取打包依赖，详见 [Tauri 的 Windows 安装程序说明](https://v2.tauri.app/distribute/windows-installer/)。
@@ -160,3 +173,11 @@ Windows 上打包需安装 [Tauri 的 Windows 构建依赖](https://v2.tauri.app
 - [可直接试用的 JSON 扩展](examples/extensions/foreshadow.json) 与 [可运行的 Rust 模块](crates/engine/examples/reading_time.rs)
 
 界面截图来自临时书房，使用演示稿件、字数和本机模拟模型。软件没有训练或捆绑大语言模型。Linux 在 X11 和 Wayland 下验证。Windows x64 在隔离的 Wine 环境中使用 WebView2 和测试专用的软件渲染参数验证。安卓在采用 4 KB 和 16 KB 内存页的 Android 16 x86_64 模拟器上验证。仍需在原生 Windows、首次安装 WebView2 的环境和 ARM64 手机复测。
+
+## 项目贡献者
+
+<!-- contributors:start -->
+<a href="https://github.com/simple-calcate"><img src="web/public/contributors/149368323.jpg" width="116" alt="simple-calcate · 1 次提交" title="simple-calcate · 1 次提交"></a>
+
+感谢每一位参与砚舟开发的人。头像按 [GitHub 个人账号的提交次数](https://github.com/simple-calcate/novel-agent/graphs/contributors) 缩放，已排除常见自动化账号。应用内可在「设置 → 关于」离线查看。
+<!-- contributors:end -->

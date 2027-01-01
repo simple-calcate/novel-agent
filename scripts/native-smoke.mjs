@@ -111,6 +111,41 @@ async function snap(name) {
     );
   }
 }
+// Runs inside the real WebKit window. Observe both layers on the display's
+// animation clock, independently of WebDriver's click and polling latency.
+function watchOpening() {
+  const home = document.querySelector(".on-lake");
+  const cover = home.querySelector(".lake-cover-leaf");
+  const menu = home.querySelector(".lake-action-leaf");
+  const initial = cover.getBoundingClientRect().x;
+  const result = (window.openingResult = {
+    reduce: matchMedia("(prefers-reduced-motion: reduce)").matches,
+    painted: 0,
+    frames: 0,
+    moving: 0,
+    done: false,
+  });
+  function sample() {
+    if (!home.isConnected) {
+      result.done = true;
+      return;
+    }
+    if (!home.dataset.entry) result.painted++;
+    if (home.dataset.entry === "parting") {
+      result.frames++;
+      if (
+        home.inert &&
+        document.querySelector(".cm-content") &&
+        cover.getBoundingClientRect().x < initial - 4 &&
+        menu.getBoundingClientRect().x > initial + 4 &&
+        getComputedStyle(menu).maskImage?.includes("radial-gradient")
+      )
+        result.moving++;
+    }
+    requestAnimationFrame(sample);
+  }
+  requestAnimationFrame(sample);
+}
 async function open() {
   const settings = { "webkitgtk:browserOptions": { binary } };
   const result = await api("/session", {
@@ -119,12 +154,25 @@ async function open() {
   session = "/session/" + result.sessionId;
   await bySelector(".lake-write");
   await until(() => script('return !document.querySelector("#boot-screen")'));
+  await script(`(${watchOpening.toString()})()`);
+  // DOM readiness can precede the first visible frame by seconds when the
+  // Wayland compositor is initializing a cold software renderer.
+  await until(() => script("return window.openingResult.painted >= 3"));
   await snap("native-lake");
   await click(".lake-write");
   await bySelector(".cm-content");
   await until(() =>
     script('return document.activeElement.matches(".cm-content")'),
   );
+  await until(() => script("return window.openingResult.done"));
+  const opening = await script("return window.openingResult");
+  console.log("Native opening", opening);
+  if (opening.reduce) assert.equal(opening.frames, 0);
+  else
+    assert.ok(
+      opening.moving >= 2,
+      "Expected two moving leaves over the editor",
+    );
   assert.equal(await script("return location.protocol"), "tauri:");
   assert.equal(
     await script("return typeof window.__TAURI_INTERNALS__"),
@@ -369,6 +417,30 @@ async function floatingSmoke(requests) {
     history.length,
     "turns and the reading position.",
   );
+  // The first row can stay at zero even if the bookmark was measured in
+  // the folded icon. Check an offset *inside* a later row as well.
+  const middle = ".float-log > section:nth-of-type(3)";
+  const relative = `const row = document.querySelector(arguments[0]);
+    const log = row.parentElement;
+    const top = row.getBoundingClientRect().top - log.getBoundingClientRect().top;`;
+  await script(relative + "log.scrollTop += top + 12", middle);
+  await bySelector('[aria-label="回到最新消息"]');
+  const offset = () => script(relative + "return top", middle);
+  const beforeFold = await offset();
+  assert.ok(Math.abs(beforeFold + 12) < 2);
+  await click('button[aria-label="收起对话"]');
+  await until(() => script("return innerWidth===76 && innerHeight===76"));
+  await click(".bird");
+  await bySelector(middle);
+  await until(() => script("return innerWidth===364 && innerHeight>=400"));
+  assert.ok(Math.abs((await offset()) - beforeFold) < 2);
+  await click('[aria-label="回到最新消息"]');
+  await until(() =>
+    script(
+      'const log = document.querySelector(".float-log");return log.scrollHeight-log.clientHeight-log.scrollTop<6',
+    ),
+  );
+  console.log("Native mid-conversation bookmark survived folding and reflow.");
   await click(work + ' [aria-label="引导大纲"]');
   await fill(".float-chat textarea", "补充，改成没有人上船");
   await snap("native-steer");
@@ -454,14 +526,32 @@ async function floatingSmoke(requests) {
   );
   // Adjusting the sharing scope invalidates pending actions. It does
   // not start another chat or authorize sending a pending draft.
-  const pendingDesktop = "这句话先不要发";
+  const pendingText = "这句话先不要发";
+  const pendingDesktop =
+    "此前的答复\n> 已整理一份待确认的大纲。\n\n" + pendingText;
   await activate(bird);
   await until(() => script("return innerWidth===76 && innerHeight===76"));
   await click(".bird");
   await bySelector(".float-chat textarea");
-  await fill(".float-chat textarea", pendingDesktop);
+  await fill(".float-chat textarea", pendingText);
   await script('document.querySelector(".float-log").scrollTop=0');
   await bySelector('[aria-label="回到最新消息"]');
+  const first = ".float-log > section:first-of-type";
+  await settled(first + " .work-name");
+  await click(first + " .work-name");
+  const cite = first + " .work-sources button:last-child";
+  await settled(cite);
+  await click(cite);
+  await until(() =>
+    script(
+      'return document.activeElement === document.querySelector(".float-chat textarea")',
+    ),
+  );
+  assert.equal(
+    await script('return document.querySelector(".float-chat textarea").value'),
+    pendingDesktop,
+  );
+  assert.equal(requests.length, 10);
   await click('button[aria-label="回到砚舟"]');
   await activate(main);
   await click(".ai-access summary");
@@ -478,6 +568,12 @@ async function floatingSmoke(requests) {
     await script('return document.querySelector(".float-chat textarea").value'),
     pendingDesktop,
   );
+  assert.match(
+    await script(
+      'return document.querySelector(".float-chat .route-pick").textContent',
+    ),
+    /只聊聊/,
+  );
   assert.equal(
     await script('return document.querySelector(".float-log").scrollTop'),
     0,
@@ -488,7 +584,7 @@ async function floatingSmoke(requests) {
   await click('.ai-access input[type="checkbox"]');
   await click(".ai-access summary");
   console.log(
-    "Native permission change preserved the pending draft and independent bookmarks.",
+    "Native quote, talk mode, pending draft and independent bookmarks survived permission change.",
   );
   await click('button[aria-label="收回桌面小鹭"]');
   console.log(
@@ -599,7 +695,7 @@ async function modelSmoke() {
   );
   const model = mockServer(async (req, res) => {
     let raw = "";
-    for await (const chunk of req) raw += chunk;
+    for await (const chunk of req.setEncoding("utf8")) raw += chunk;
     const payload = JSON.parse(raw);
     requests.push({ payload, url: req.url, key: req.headers.authorization });
     if (payload.messages?.[0]?.content?.includes("停笔检查子对话")) {

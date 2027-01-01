@@ -1,33 +1,19 @@
 /* Fade the existing surfaces in place. Never resize the scroller, reposition
    a line or reparent the editor during a writing/reading transition. */
-#root
-  :is(
-    .writer-top,
-    .writer-status,
-    .chapter-side,
-    .folio-bar,
-    .folio-paper > .folio-header,
-    .perch.write,
-    .assistant-window,
-    .first-help
-  ) {
+#root [data-writing] {
   transition: opacity 0.21s ease-out;
 }
-html[data-quiet]:not([data-keep~="toolbar"])
-  #root
-  :is(.writer-top, .folio-paper > .folio-header, .folio-bar),
-html[data-quiet]:not([data-keep~="sidebar"]) #root .chapter-side,
-html[data-quiet]:not([data-keep~="status"]) #root .writer-status,
+html[data-quiet]:not([data-keep~="toolbar"]) #root [data-writing="toolbar"],
+html[data-quiet]:not([data-keep~="sidebar"]) #root [data-writing="sidebar"],
+html[data-quiet]:not([data-keep~="status"]) #root [data-writing="status"],
 html[data-quiet="writing"]:not([data-keep~="companion"])
   #root
-  :is(.perch.write, .assistant-window),
-html[data-quiet] #root .first-help {
+  [data-writing="companion"],
+html[data-quiet] #root [data-writing="hint"] {
   opacity: 0;
   transition: opacity 0.68s cubic-bezier(0.4, 0, 0.1, 1) 0.18s;
 }
-html[data-quiet]:not([data-keep~="toolbar"])
-  #root
-  :is(.writer-top, .folio-paper > .folio-header, .folio-bar) {
+html[data-quiet]:not([data-keep~="toolbar"]) #root [data-writing="toolbar"] {
   transition-delay: 0.29s;
 }
 html[data-quiet] .manuscript .cm-scroller {
@@ -36,7 +22,7 @@ html[data-quiet] .manuscript .cm-scroller {
 html[data-quiet] .manuscript .cm-scroller::-webkit-scrollbar-thumb {
   background: transparent;
 }
-#root:has(> .pause-line[data-show][data-place="foot"]) .writer-status {
+#root:has(> .pause-line[data-show][data-place="foot"]) [data-writing="status"] {
   opacity: 0;
 }
 .live-writing,

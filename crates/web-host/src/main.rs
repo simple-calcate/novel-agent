@@ -33,6 +33,30 @@ fn accepted(headers: &HeaderMap) -> bool {
     valid && same && headers.get("x-yanzhou").is_some_and(|s| s == "1")
 }
 
+async fn assistant_measure(
+    headers: HeaderMap,
+    Json(request): Json<yanzhou_assistant::Measurement>,
+) -> Response {
+    if !accepted(&headers) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    match yanzhou_assistant::measure(request).await {
+        Ok(result) => Json(json!({"result":result})).into_response(),
+        Err(text) => failure(Fault::invalid(text)),
+    }
+}
+async fn assistant_limits(
+    headers: HeaderMap,
+    Json(request): Json<yanzhou_assistant::Probe>,
+) -> Response {
+    if !accepted(&headers) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    match yanzhou_assistant::limits(request).await {
+        Ok(result) => Json(json!({"result":result})).into_response(),
+        Err(text) => failure(Fault::invalid(text)),
+    }
+}
 async fn assistant_chat(
     headers: HeaderMap,
     Json(request): Json<yanzhou_assistant::Chat>,
@@ -214,6 +238,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         eprintln!("启动检查失败。{err}");
     }
     let app=Router::new()
+        .route("/api/v1/assistant/measure",post(assistant_measure).layer(DefaultBodyLimit::max(4*1024*1024)))
+        .route("/api/v1/assistant/limits",post(assistant_limits).layer(DefaultBodyLimit::max(32*1024)))
         .route("/api/v1/assistant/stream",post(assistant_stream).layer(DefaultBodyLimit::max(1024*1024)))
         .route("/api/v1/assistant/chat",post(assistant_chat).layer(DefaultBodyLimit::max(1024*1024)))
         .route("/api/v1/assistant/portrait",post(assistant_portrait).layer(DefaultBodyLimit::max(64*1024)))

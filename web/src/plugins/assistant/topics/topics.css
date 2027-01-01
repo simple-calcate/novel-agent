@@ -1,0 +1,96 @@
+.topics-panel .topic-privacy {
+  font-size: 12px;
+  color: var(--muted);
+  margin-bottom: 12px;
+}
+.topics-panel .topic-line {
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+.topics-panel .topic-name {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  text-align: left;
+  padding: 5px;
+  color: var(--ink);
+  font-size: 14px;
+  gap: 12px;
+}
+.topic-name svg {
+  flex-shrink: 0;
+}
+.topic-name[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+.topic-name small {
+  display: block;
+  margin-top: 4px;
+}
+.topic-line small,
+.topic-quote,
+.work-budget {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.topic-quote {
+  display: flex;
+  gap: 13px;
+  margin: 5px 0;
+}
+.topics-panel .topic-info {
+  padding: 3px 6px 0;
+}
+.topic-info .topic-actions {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+}
+.topic-pending {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.topic-pending button {
+  flex-shrink: 0;
+  min-height: 36px;
+}
+.topics-panel .topic-line,
+.topic-name > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.topic-originals article {
+  border-top: 1px solid var(--line);
+  margin-top: 8px;
+  white-space: pre-wrap;
+}
+.work-topic,
+.work-budget {
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
+}
+@media (pointer: coarse) {
+  .topics-panel .topic-actions button,
+  .topic-quote button {
+    min-height: 36px;
+  }
+}
+.topic-line[data-current] .topic-name {
+  color: var(--green);
+  font-weight: 600;
+}
+.topic-line[data-current] .topic-name small {
+  font-weight: normal;
+}
+.topics-panel .topic-info p:not(.topic-privacy, .topic-pending) {
+  padding-block: 2px;
+}
+.topics-panel .topic-info > .topic-actions {
+  margin-top: 6px;
+}
+.topics-panel .field {
+  width: 100%;
+  margin: 0 0 10px;
+}

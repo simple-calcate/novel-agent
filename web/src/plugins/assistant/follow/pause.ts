@@ -7,7 +7,6 @@ import type { Coordinator } from "../agents/coordinator";
 import type { Ledger } from "./ledger";
 import { normal } from "./intent";
 import {
-  reviewMessages,
   decodeReview,
   reviewContext,
   lookupTerms,
@@ -25,6 +24,7 @@ type Result = Review & {
 };
 type Snapshot = {
   auto: boolean;
+  topic: string;
   materials: boolean;
   earlier: boolean;
   seconds: number;
@@ -36,6 +36,7 @@ type Snapshot = {
 };
 const initial: Snapshot = {
   auto: false,
+  topic: "",
   materials: false,
   earlier: false,
   seconds: 60,
@@ -89,6 +90,13 @@ export class PauseReview {
     private coordinator: Coordinator,
   ) {}
   get = () => this.current;
+  get currentTopic() {
+    const desk = this.coordinator.topics.get();
+    return desk.topics.find(
+      (t) =>
+        t.id === desk.active && t.lane === desk.lane && t.state !== "closed",
+    );
+  }
   subscribe = (f: () => void) => {
     this.events.add(f);
     return () => {
@@ -151,13 +159,17 @@ export class PauseReview {
     this.patch({ ...initial, error: undefined, result: undefined });
   }
   configure(
-    data: Partial<Pick<Snapshot, "auto" | "materials" | "seconds" | "earlier">>,
+    data: Partial<
+      Pick<Snapshot, "auto" | "materials" | "seconds" | "earlier" | "topic">
+    >,
   ) {
     if (this.controller || data.auto === false) this.cancel();
     this.patch({
       ...data,
       error: undefined,
-      ...(data.materials !== undefined || data.earlier !== undefined
+      ...(data.materials !== undefined ||
+      data.earlier !== undefined ||
+      data.topic !== undefined
         ? { result: undefined, unread: false }
         : {}),
     });
@@ -267,6 +279,10 @@ export class PauseReview {
       // A second writer window may have paused or removed a commitment.
       const list = await this.ledger.fetch(true);
       if (!valid()) return;
+      const topic =
+        this.current.topic && this.current.topic === this.currentTopic?.id
+          ? this.currentTopic
+          : undefined;
       const context = reviewContext(
         doc,
         head,
@@ -282,10 +298,23 @@ export class PauseReview {
         if (automatic) return;
         throw Error("这章还没有可以检查的正文。随文思路不会参与检查。");
       }
-      if (this.current.earlier && index > 1) {
-        const ids = new Set(
-          p.doc.chapters.slice(0, index - 1).map((c) => c.id),
+      if (topic) {
+        const listed = new Set(list.items.map((item) => normal(item.text)));
+        const notes = topic.memories.filter(
+          (m) =>
+            m.kind !== "proposal" &&
+            m.kind !== "goal" &&
+            !m.text.includes("…") &&
+            !listed.has(normal(m.text)),
         );
+        context.references.unshift(
+          ...notes.slice(-6).map((m) => ({
+            title: "话题约定 · 作者第" + m.ordinal + "轮",
+            text: m.text,
+          })),
+        );
+      }
+      if (this.current.earlier && index > 1) {
         const used = new Set<string>();
         for (const query of lookupTerms(context, include ? p.doc.cards : [])) {
           if (!valid()) return;
@@ -293,12 +322,10 @@ export class PauseReview {
             ...bookVersion(p),
             query,
             includeNotes: false,
+            bookendsBefore: p.doc.chapters[index - 1].id,
           });
-          const relevant = hits.filter(
-            (h) => ids.has(h.chapter) && !used.has(h.chapter + "." + h.line),
-          );
-          for (const h of [relevant[0], relevant.at(-1)]) {
-            if (!h || used.has(h.chapter + "." + h.line)) continue;
+          for (const h of hits) {
+            if (used.has(h.chapter + "." + h.line)) continue;
             used.add(h.chapter + "." + h.line);
             context.references.push({
               title: h.title + " · 第 " + h.line + " 行",
@@ -318,14 +345,25 @@ export class PauseReview {
         this.timer = setTimeout(this.pause, 3000);
         return;
       }
+      if (topic) {
+        await this.coordinator.topics.verifyReview(topic.id);
+        if (!valid() || this.currentTopic !== topic) return;
+      }
       this.lastCheck = Date.now();
       const answer = await this.coordinator.review(
-        reviewMessages(context),
+        context,
+        head,
         control.signal,
       );
       if (!valid()) return;
       const latest = await this.ledger.fetch(true);
+      if (topic && valid())
+        await this.coordinator.topics.verifyReview(topic.id);
       if (!valid()) return;
+      if (topic && this.currentTopic !== topic) {
+        this.patch({ error: "话题约定已变化，本次结果已作废。" });
+        return;
+      }
       if (latest.generation !== list.generation) {
         this.patch({ error: "跟进事项已变化，本次结果已作废。" });
         return;

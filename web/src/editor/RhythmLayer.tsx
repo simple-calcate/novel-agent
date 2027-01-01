@@ -47,7 +47,7 @@ function placement({ studio }: Props) {
   }
   const footer = !prefs.autoFocus || prefs.writingKeep.includes("toolbar");
   const strip = document.querySelector(
-    footer ? ".writer-status" : ".writer-top,.folio-paper>.folio-header",
+    footer ? '[data-writing="status"]' : '[data-writing="toolbar"]',
   );
   const reserved = strip?.getBoundingClientRect();
   if (!reserved || reserved.height < 24) return;
@@ -224,9 +224,7 @@ export function RhythmLayer({ studio }: Props) {
         rhythm.get().phase !== "ready" &&
         e.target instanceof Element
       ) {
-        const tools = e.target.closest(
-          ".writer-top,.writer-status,.folio-header,.folio-bar,.chapter-side,.perch",
-        );
+        const tools = e.target.closest("[data-writing]");
         if (tools && Number(getComputedStyle(tools).opacity) < 0.25) {
           revealed = tools;
           e.preventDefault();

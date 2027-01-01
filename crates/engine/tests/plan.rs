@@ -147,3 +147,148 @@ fn repairing_an_extension_retries_boot_without_mutating_a_live_plan() {
     );
     assert!(Engine::open(base).is_err());
 }
+
+#[test]
+fn a_repaired_directory_can_be_loaded_again_without_duplicate_modules() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("a.json"),
+        include_str!("../../../examples/extensions/foreshadow.json"),
+    )
+    .unwrap();
+    let bad = dir.path().join("z.json");
+    std::fs::write(&bad, "{}").unwrap();
+    let mut reg = builtins();
+    assert!(reg.load(dir.path()).is_err());
+    std::fs::write(
+        &bad,
+        serde_json::json!({
+            "manifest":Manifest::new("ext.after", "后记").depends("ext.foreshadow", "^1"),
+            "contributions":{"cards":[], "snippets":[]}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    reg.load(dir.path()).unwrap();
+    let plan = reg.compile().unwrap();
+    let external: Vec<_> = plan
+        .report()
+        .modules
+        .iter()
+        .map(|m| m.manifest.id.as_str())
+        .filter(|id| id.starts_with("ext."))
+        .collect();
+    assert_eq!(external, ["ext.foreshadow", "ext.after"]);
+}
+
+#[test]
+fn only_a_real_dependency_cycle_is_reported_before_any_module_runs() {
+    let mut reg = Registry::default();
+    reg.register(
+        Module::new(Manifest::new("ready", "入口"), |_| {
+            panic!("invalid graph ran setup")
+        }),
+        &[],
+    );
+    for (name, dependency) in [
+        ("reader", "writer"),
+        ("writer", "notes"),
+        ("notes", "reader"),
+        ("blocked", "reader"),
+    ] {
+        reg.register(
+            stub(Manifest::new(name, name).depends(dependency, "^1")),
+            &[],
+        );
+    }
+    let error = reg.compile().err().unwrap();
+    assert_eq!(error.code, "plan");
+    assert!(
+        error.message.contains("reader → writer → notes → reader"),
+        "{}",
+        error.message
+    );
+    assert!(!error.message.contains("blocked"));
+    let mut reg = Registry::default();
+    reg.register(
+        stub(Manifest::new("solo", "独立").depends("solo", "^1")),
+        &[],
+    );
+    assert!(reg.compile().err().unwrap().message.contains("solo → solo"));
+}
+
+#[test]
+fn newly_ready_modules_compete_by_name_even_in_a_long_reverse_chain() {
+    let mut reg = Registry::default();
+    reg.register(stub(Manifest::new("z", "末尾")), &[]);
+    for i in 0..1024 {
+        let mut manifest = Manifest::new(&format!("a{i:04}"), "扩展");
+        if i < 1023 {
+            manifest = manifest.depends(&format!("a{:04}", i + 1), "^1");
+        }
+        reg.register(stub(manifest), &[]);
+    }
+    reg.register(
+        stub(
+            Manifest::new("b", "汇合")
+                .depends("a0001", "^1")
+                .depends("a1000", "^1"),
+        ),
+        &[],
+    );
+    let plan = reg.compile().unwrap();
+    let ids: Vec<_> = plan
+        .report()
+        .modules
+        .iter()
+        .map(|m| m.manifest.id.as_str())
+        .collect();
+    assert_eq!(ids.len(), 1026);
+    assert_eq!(ids[0], "a1023");
+    assert_eq!(&ids[1022..], ["a0001", "a0000", "b", "z"]);
+}
+
+#[test]
+fn rejected_service_and_contribution_attempts_leave_no_partial_registration() {
+    let mut reg = Registry::default();
+    reg.register(
+        Module::new(
+            Manifest::new("first", "初始").asks("snippets.contribute"),
+            |b| {
+                b.provide(42u32)?;
+                assert!(b.provide(77u32).is_err());
+                let same = yanzhou_engine::model::Snippet {
+                    title: "书签".into(),
+                    body: "潮声".into(),
+                };
+                assert!(
+                    b.contribute(yanzhou_engine::model::Contributions {
+                        cards: vec![],
+                        snippets: vec![same.clone(), same]
+                    })
+                    .is_err()
+                );
+                Ok(())
+            },
+        ),
+        &["snippets.contribute"],
+    );
+    reg.register(
+        Module::new(
+            Manifest::new("consumer", "读取").depends("first", "^1"),
+            |b| {
+                assert_eq!(*b.resolve::<u32>("first")?, 42);
+                Ok(())
+            },
+        ),
+        &[],
+    );
+    assert!(
+        reg.compile()
+            .unwrap()
+            .report()
+            .contributions
+            .snippets
+            .is_empty()
+    );
+}

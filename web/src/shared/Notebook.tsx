@@ -26,7 +26,7 @@ import {
   Quote,
   Trash2,
 } from "lucide-react";
-import { call, explain } from "../host/bridge";
+import { call, explain, touchInput } from "../host/bridge";
 import type {
   Card,
   CardEntry,
@@ -549,7 +549,11 @@ function MaterialSearch({
           search(e.target.value);
         }}
       />
-      <small id="lookup-keys">↑↓ 选择　Enter 查看　Esc 回到稿纸</small>
+      <small id="lookup-keys">
+        {touchInput
+          ? "轻点查看，点右上角收起素材"
+          : "↑↓ 选择　Enter 查看　Esc 回到稿纸"}
+      </small>
       <span className="lookup-announcement" role="status">
         {picked?.textContent?.trim().slice(0, 120)}
       </span>
@@ -836,7 +840,7 @@ export function Timeline({
   const split =
     wide &&
     !compact &&
-    studio.get().prefs.view === "lake" &&
+    studio.currentView.timeline === "split" &&
     filter !== "edits";
   useEffect(() => {
     version.current++;

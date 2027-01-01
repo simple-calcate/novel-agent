@@ -6,6 +6,10 @@
 2. **解压版**请完整解压 `yanzhou-windows-x64.zip`，双击里面的 `yanzhou.exe`。同目录如有 `WebView2Loader.dll`，请一起保留。加载器仍需要[系统运行时](https://learn.microsoft.com/microsoft-edge/webview2/concepts/distribution)。遇到缺少运行时的提示时，打开包内的 `Microsoft WebView2.url` 或前往[微软官方下载页](https://developer.microsoft.com/microsoft-edge/webview2/#download-section)，安装 Evergreen WebView2 Runtime 后再启动砚舟。
 3. 点「写正文」或按 Enter。第一句落笔后才会创建新作品。以后想直接回到上次的光标，在「设置 → 写作偏好」打开「启动时接着写」。
 
+## 更新
+
+Beta 1 需要手动升级一次。此后可在「设置 → 关于」自动检查新版本、下载并校验。保存稿件并确认安装后，安装版打开原有安装向导，解压版在原目录替换运行文件并重启。解压版请放在可写目录中，并关掉其他使用本书房的窗口。应用内验签与 Windows 发行证书分开，Windows 仍可能显示未知发布者。
+
 ## 稿纸和小鹭
 
 - 段尾按 Enter 转入思路，继续按仍是思路。按 Shift + Enter 回到正文。点底栏「正文／思路」可以转换当前段落。习惯连续写正文时，可把「回车换段」改为「接着写」。

@@ -257,6 +257,7 @@ type Props = {
   model: Model;
   names: Map<string, string>;
   back: () => void;
+  topics?: () => void;
   setup: () => void;
   discuss: (q: string) => void;
   add: () => void;
@@ -269,6 +270,7 @@ export function FollowPanel({
   model,
   names,
   back,
+  topics,
   setup,
   discuss,
   add,
@@ -281,6 +283,7 @@ export function FollowPanel({
     running,
     auto,
     materials,
+    topic,
     earlier,
     seconds,
     waiting,
@@ -331,6 +334,11 @@ export function FollowPanel({
           <ArrowLeft size={15} />
           回到对话
         </button>
+        {topics && (
+          <button type="button" onClick={topics}>
+            本书话题
+          </button>
+        )}
         {result ? (
           <button type="button" onClick={() => showReport(!reporting)}>
             {reporting
@@ -375,8 +383,25 @@ export function FollowPanel({
                 交给 {model.worker || model.model} ·{" "}
                 {new URL(model.endpoint).host}。每次发送本章改动附近最多 1
                 万字、上章末尾最多 1200 字、最多 24
-                条待跟进事项。排除随文思路和聊天记录。
+                条待跟进事项。窗口较小时会缩短取样。默认不带随文思路或聊天记录。
               </p>
+              {review.currentTopic && (
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={topic === review.currentTopic.id}
+                    onChange={(e) =>
+                      review.configure({
+                        topic: e.target.checked
+                          ? (review.currentTopic?.id ?? "")
+                          : "",
+                      })
+                    }
+                  />
+                  一并参考「{review.currentTopic.title}」里作者写下的约定（最多
+                  6 条）
+                </label>
+              )}
               <label>
                 <input
                   type="checkbox"

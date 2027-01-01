@@ -1,7 +1,20 @@
 import type { ComponentType } from "react";
 import type { Plan } from "./bridge";
 import type { Methods } from "./protocol";
-import type { Frontend, Props } from "./studio";
+import type { Props } from "./studio";
+
+export interface Frontend {
+  id: string;
+  name: string;
+  description: string;
+  api: number;
+  requires: readonly string[];
+  Options?: ComponentType<Props>;
+  // Higher priority wins on a fresh install. A saved choice always wins.
+  priority?: number;
+  catalog?: "sidebar" | "drawer";
+  timeline?: "list" | "split";
+}
 
 // Keep the render root, transient overlays and shortcut policy replaceable.
 // The engine, draft queue and open editor live outside all three.
@@ -49,7 +62,14 @@ export const writingMethods = [
 
 export function registerViews(plan: Plan, modules: Presentation[]) {
   if (plan.api !== 1) throw Error("本地引擎与界面协议版本不一致。");
-  const available = new Set(plan.modules.flatMap((m) => m.methods));
+  const available = new Set<string>();
+  for (const { methods } of plan.modules) {
+    for (const method of methods) {
+      if (typeof method !== "string" || !method || available.has(method))
+        throw Error("引擎接口无效或重复 · " + method);
+      available.add(method);
+    }
+  }
   if (!available.has("book.list")) throw Error("书房缺少接口 book.list");
   const ids = new Set<string>();
   for (const m of modules) {
@@ -60,6 +80,13 @@ export function registerViews(plan: Plan, modules: Presentation[]) {
       ids.has(m.id) ||
       m.api !== plan.api ||
       typeof m.load !== "function" ||
+      (m.priority !== undefined && !Number.isSafeInteger(m.priority)) ||
+      (m.catalog !== undefined &&
+        m.catalog !== "sidebar" &&
+        m.catalog !== "drawer") ||
+      (m.timeline !== undefined &&
+        m.timeline !== "list" &&
+        m.timeline !== "split") ||
       (m.Options !== undefined && typeof m.Options !== "function") ||
       typeof m.name !== "string" ||
       !m.name.trim() ||
@@ -78,16 +105,23 @@ export function registerViews(plan: Plan, modules: Presentation[]) {
       .map((m) =>
         Object.freeze({ ...m, requires: Object.freeze([...m.requires]) }),
       )
-      .sort((a, b) =>
-        a.id === "studio" ? -1 : b.id === "studio" ? 1 : a.id < b.id ? -1 : 1,
+      .sort(
+        (a, b) =>
+          (b.priority ?? 0) - (a.priority ?? 0) || (a.id < b.id ? -1 : 1),
       ),
   );
 }
 
 export async function loadViews(modules: readonly Presentation[]) {
+  // Start independent chunk loads together. Inspect their results in manifest
+  // order so a slow import never changes the selected view or reported error.
+  const loaded = await Promise.allSettled(modules.map(async (m) => m.load()));
   const views = new Map<string, Renderer>();
-  for (const m of modules) {
-    const renderer = await m.load();
+  for (const [index, m] of modules.entries()) {
+    const result = loaded[index];
+    if (result.status === "rejected")
+      throw Error("无法加载界面 · " + m.name, { cause: result.reason });
+    const renderer = result.value;
     if (
       typeof renderer?.default !== "function" ||
       (renderer.Overlay !== undefined &&

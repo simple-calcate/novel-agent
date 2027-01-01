@@ -13,6 +13,53 @@ export interface Model {
   stream?: boolean;
   key: string;
   tools: boolean;
+  client?: string;
+  remember?: boolean;
+  resolveTopics?: boolean;
+  contextTokens?: number;
+  workerTokens?: number;
+  outputTokens?: number;
+  encoding?: string;
+  workerEncoding?: string;
+}
+export const defaultWindow = 32768;
+export const encodings = [
+  "auto",
+  "o200k_base",
+  "cl100k_base",
+  "qwen2",
+  "qwen3_5",
+  "deepseek_v3",
+  "deepseek_v4",
+  "bytes",
+];
+function tokenLimit(n?: number, min = 1024) {
+  return typeof n === "number" &&
+    Number.isSafeInteger(n) &&
+    n >= min &&
+    n <= 16777216
+    ? n
+    : undefined;
+}
+function memoryOptions(input: Model) {
+  return {
+    remember: input.remember !== false,
+    resolveTopics: input.resolveTopics === true,
+    contextTokens: tokenLimit(input.contextTokens),
+    workerTokens: tokenLimit(input.workerTokens),
+    outputTokens: tokenLimit(input.outputTokens, 128),
+    encoding: encodings.find((e) => e === input.encoding) ?? "auto",
+    workerEncoding: encodings.find((e) => e === input.workerEncoding) ?? "auto",
+  };
+}
+export function workerModel(model: Model): Model {
+  if (!model.worker || model.worker === model.model) return model;
+  return {
+    ...model,
+    model: model.worker,
+    contextTokens: model.workerTokens,
+    encoding: model.workerEncoding ?? "auto",
+  };
 }
 export function validateEndpoint(value: string) {
   const url = new URL(value.trim());
@@ -39,8 +86,14 @@ class Connection {
     this.name = studio.prefKey + ":assistant";
     try {
       const saved = JSON.parse(localStorage.getItem(this.name) ?? "null");
-      if (saved && typeof saved.model === "string" && saved.endpoint)
+      if (saved && typeof saved.model === "string" && saved.endpoint) {
         this.value = {
+          ...memoryOptions(saved),
+          client:
+            typeof saved.client === "string" &&
+            /^[\w.-]{1,80}$/u.test(saved.client)
+              ? saved.client
+              : newId(),
           endpoint: validateEndpoint(saved.endpoint),
           model: saved.model,
           tools: saved.tools !== false,
@@ -51,6 +104,11 @@ class Connection {
             typeof saved.painter === "string" ? saved.painter.trim() : "",
           key: "",
         };
+        if (saved.client !== this.value.client) {
+          const { key: _private, ...safe } = this.value;
+          localStorage.setItem(this.name, JSON.stringify(safe));
+        }
+      }
     } catch {
       /* Invalid or absent settings leave networking disconnected. */
     }
@@ -65,7 +123,31 @@ class Connection {
   configure(value: Model) {
     const endpoint = validateEndpoint(value.endpoint);
     if (!value.model.trim()) throw Error("请填写模型名称。");
+    if (
+      (value.contextTokens !== undefined && !tokenLimit(value.contextTokens)) ||
+      (value.workerTokens !== undefined && !tokenLimit(value.workerTokens)) ||
+      (value.outputTokens !== undefined &&
+        (!tokenLimit(value.outputTokens, 128) ||
+          value.outputTokens >
+            Math.min(
+              value.contextTokens ?? defaultWindow,
+              value.worker?.trim()
+                ? (value.workerTokens ?? defaultWindow)
+                : Infinity,
+            ) /
+              2))
+    )
+      throw Error(
+        "上下文窗口至少 1024，回复预留至少 128，且不能超过最小窗口的一半。",
+      );
+    const same =
+      endpoint === this.value.endpoint &&
+      value.model.trim() === this.value.model &&
+      (value.worker?.trim() ?? "") === (this.value.worker ?? "") &&
+      this.value.remember !== false;
     const saved = {
+      ...memoryOptions(value),
+      client: same && this.value.client ? this.value.client : newId(),
       endpoint,
       model: value.model.trim(),
       tools: value.tools,
@@ -139,6 +221,31 @@ export function illustrate(model: Model, prompt: string, signal: AbortSignal) {
     signal,
   );
 }
+export function probeLimits(model: Model, signal: AbortSignal) {
+  return dispatch<{ main: number | null; worker: number | null }>(
+    "limits",
+    {
+      endpoint: validateEndpoint(model.endpoint),
+      model: model.model.trim(),
+      worker: model.worker?.trim() || undefined,
+      key: model.key,
+    },
+    signal,
+  );
+}
+export type Measurement = { encoding: string; tools: number; parts: number[] };
+export function measure(
+  model: Model,
+  parts: string[],
+  tools: Tool[],
+  signal: AbortSignal,
+) {
+  return dispatch<Measurement>(
+    "measure",
+    { model: model.model, encoding: model.encoding ?? "auto", parts, tools },
+    signal,
+  );
+}
 async function readStream<T>(
   response: Response,
   receive: (delta: string) => void,
@@ -167,7 +274,7 @@ async function readStream<T>(
   throw Error("模型回复中断，未提交这次结果。");
 }
 async function dispatch<T>(
-  action: "chat" | "portrait" | "stream",
+  action: "chat" | "portrait" | "stream" | "measure" | "limits",
   data: Record<string, unknown>,
   signal: AbortSignal,
   progress?: (text: string) => void,

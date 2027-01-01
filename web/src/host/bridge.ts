@@ -54,6 +54,22 @@ export const touchInput =
   (typeof window !== "undefined" &&
     window.matchMedia("(pointer: coarse)").matches);
 export const transport = android ? "android" : desktop ? "desktop" : "web";
+export function setPaperTheme(night: boolean) {
+  const meta = document.querySelector<HTMLMetaElement>(
+    'meta[name="theme-color"]',
+  );
+  if (meta) meta.content = night ? "#1b2221" : "#fbfaf7";
+  try {
+    if (night) localStorage.setItem("yanzhou:night", "1");
+    else localStorage.removeItem("yanzhou:night");
+  } catch {
+    // The initial colour is optional. Keep applying the in-memory theme.
+  }
+  if (android)
+    void invoke("paper_theme", { night }).catch((e) =>
+      console.warn("无法调整系统栏颜色", explain(e)),
+    );
+}
 export async function request<T>(method: string, params: unknown): Promise<T> {
   if (native) {
     try {
@@ -92,6 +108,12 @@ export function call<K extends keyof Contracts>(
   params: Contracts[K][0],
 ) {
   return request<Contracts[K][1]>(method, params);
+}
+export async function openExternal(url: URL) {
+  if (url.protocol !== "https:" || url.username || url.password)
+    throw Error("请选择安全的 HTTPS 网址。");
+  if (native) return invoke<void>("open_portal", { address: url.href });
+  window.open(url.href, "_blank", "noopener,noreferrer");
 }
 export function safeName(title: string) {
   return (

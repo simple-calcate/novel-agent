@@ -1,7 +1,8 @@
-import { lazy, Suspense, useEffect } from "react";
+import { Suspense, useEffect } from "react";
+import { Assistant } from "./plugins/assistant/entry";
 import { createRoot } from "react-dom/client";
-import { call, explain } from "./host/bridge";
-import { chord, matchCommand } from "./host/shortcuts";
+import { call, explain, native, setPaperTheme } from "./host/bridge";
+import { bindKeyboard } from "./host/actions";
 import { Studio, useStudio, type Props } from "./host/studio";
 import { discover } from "./host/discovery";
 import { loadViews, registerViews, type Renderer } from "./host/views";
@@ -10,7 +11,6 @@ import { Dialogs } from "./shared/Dialogs";
 import { Logo, Notice } from "./shared/ui";
 import "./style.css";
 
-const Assistant = lazy(() => import("./plugins/assistant/Assistant"));
 const screen = document.getElementById("boot-screen")!;
 const root = createRoot(document.getElementById("root")!);
 function ready() {
@@ -36,99 +36,28 @@ function App({
     Companion = Assistant,
   } = views.get(prefs.view)!;
   useEffect(() => {
-    const keys = (e: KeyboardEvent) => {
-      const { project, modal, focus, panel, busy, reading, assistantOpen } =
-        studio.get();
-      if (
-        busy ||
-        modal ||
-        e.isComposing ||
-        e.keyCode === 229 ||
-        e.defaultPrevented
-      )
-        return;
-      const custom = views.get(studio.get().prefs.view)?.shortcut;
-      if (custom) {
-        if (custom(e, studio)) e.preventDefault();
-        return;
-      }
-      if (e.key !== "Escape") return;
-      if (assistantOpen) studio.assistant(false);
-      else if (reading) studio.read();
-      else if (focus) studio.toggleFocus();
-      else if (project && panel !== "none") studio.panel("none");
+    setPaperTheme(prefs.theme === "night");
+  }, [prefs.theme]);
+  useEffect(() => {
+    if (!native) return;
+    const badge = () =>
+      document.documentElement.toggleAttribute(
+        "data-update",
+        !!studio.updates.get().available,
+      );
+    const detach = studio.updates.subscribe(badge);
+    const unmount = studio.updates.mount();
+    return () => {
+      detach();
+      unmount();
+      document.documentElement.removeAttribute("data-update");
     };
-    const reserved = (e: KeyboardEvent) => {
-      const { project, modal, busy, reading, returnTo, prefs } = studio.get();
-      if (
-        busy &&
-        !modal &&
-        !e.defaultPrevented &&
-        !views.get(prefs.view)?.shortcut &&
-        studio.queueLibraryCommand(matchCommand(prefs.shortcuts, chord(e)))
-      ) {
-        e.preventDefault();
-        e.stopPropagation();
-        return;
-      }
-      if (
-        busy ||
-        modal ||
-        e.defaultPrevented ||
-        views.get(prefs.view)?.shortcut
-      )
-        return;
-      const id = matchCommand(prefs.shortcuts, chord(e));
-      if (!id) return;
-      const target = e.target instanceof Element ? e.target : null;
-      if (
-        target?.closest(
-          "input,select,textarea,[contenteditable=true]:not(.cm-content)",
-        ) &&
-        id !== "assistant"
-      )
-        return;
-      if (id === "assistant") studio.assistant();
-      else if (id === "preview" && project) studio.read();
-      else if (id === "publish" && project) studio.show({ type: "publish" });
-      else if (reading) return;
-      else if (id === "search") studio.show({ type: "search" });
-      else if (id === "blank") void studio.blank();
-      else if (id === "create")
-        studio.show({ type: project ? "chapter" : "create" });
-      else if (!project) return;
-      else if (id === "save") void studio.save();
-      else if (id === "back" && returnTo) void studio.back();
-      else if (id === "next") studio.nextChapter();
-      else if (id === "thought") studio.comment();
-      else if (id === "prose") studio.buffer.paragraph(true);
-      else if (id === "convert") studio.buffer.toggleComment();
-      else if (["person", "outline", "world", "time", "extra"].includes(id)) {
-        if (!studio.buffer.mention(id as import("./editor/notation").Kind))
-          studio.toast("在正文里选一个短名称，就能在原段下方补充说明。");
-      } else if (id === "focus") studio.toggleFocus();
-      else if (id === "find") studio.buffer.find();
-      else if (id === "materials") studio.lookupMaterials();
-      else if (id === "history") studio.togglePanel("history");
-      else if (id === "catalog") {
-        if (
-          prefs.view === "folio" ||
-          window.matchMedia("(max-width: 830px)").matches
-        )
-          studio.togglePanel("chapters");
-        else studio.preferences({ sidebar: !prefs.sidebar });
-      } else return;
-      e.preventDefault();
-      e.stopPropagation();
-    };
-    window.addEventListener("keydown", reserved, true);
-    window.addEventListener("keydown", keys);
+  }, [studio]);
+  useEffect(() => {
+    const detach = bindKeyboard(studio, views);
     void studio.protectClose().catch((e) => studio.toast(explain(e), true));
     ready();
-    return () => {
-      window.removeEventListener("keydown", keys);
-      window.removeEventListener("keydown", reserved, true);
-    };
+    return detach;
   }, [studio, views]);
   return (
     <>
@@ -142,11 +71,9 @@ function App({
       {project && page === "write" && (
         <RhythmLayer key={project.doc.id} studio={studio} />
       )}
-      {studio.boot.plan.modules.some((m) => m.id === "assistant") && (
-        <Suspense fallback={null}>
-          <Companion studio={studio} />
-        </Suspense>
-      )}
+      <Suspense fallback={null}>
+        <Companion studio={studio} />
+      </Suspense>
       <Overlay studio={studio} />
     </>
   );

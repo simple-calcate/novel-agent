@@ -5,6 +5,7 @@ import {
   useState,
   useMemo,
   useCallback,
+  useSyncExternalStore,
 } from "react";
 import {
   ArrowUp,
@@ -34,11 +35,20 @@ import { respondToFollow, type FollowPage } from "./follow/commands";
 import { followIntent, timing } from "./follow/intent";
 import { displayAction, displayReply, type RhythmChange } from "./rhythm";
 import { Coordinator } from "./agents/coordinator";
+import { TopicBook } from "./topics/book";
+import { TopicPanel, restoreTurns } from "./topics/TopicPanel";
+import { withQuote, quoteTooLong } from "./agents/history";
 import { TaskTray, RoutePicker } from "./agents/Work";
-import { activityOf, destination, type Target } from "./agents/routing";
-import type { Mode } from "./agents/plan";
+import {
+  activityOf,
+  destination,
+  inTopic,
+  type Target,
+} from "./agents/routing";
+import { untargetedMode, type Mode } from "./agents/plan";
 import {
   cursor,
+  markPlace,
   privateAccess,
   selectionText,
   type Access as Scope,
@@ -51,7 +61,7 @@ import { same, type Profile } from "./portrait/profile";
 import { useTailor } from "./portrait/useTailor";
 import { exampleFor, design, type Offer } from "./portrait/designer";
 import { floatPet, useDesktop } from "./Desktop";
-import { useLogPosition } from "./useLogPosition";
+import { useComposerInput, useLogPosition } from "./useLogPosition";
 import { TurnView, useTurnActions, type Turn } from "./TurnView";
 import { Access } from "./Access";
 import "./assistant.css";
@@ -94,11 +104,22 @@ function Conversation({ studio, model }: Props & { model: Model }) {
   const choose = useRef<(() => void) | null>(null);
   const [target, deliver] = useState<Target>();
   const [notice, inform] = useState("");
+  const { ledger, list } = useLedger(
+    studio,
+    project?.doc.id ?? "",
+    !!project?.revision,
+  );
+  const [topics] = useState(() => new TopicBook(studio, model, ledger));
+  const desk = useSyncExternalStore(topics.subscribe, topics.get);
+  const currentTopic = desk.topics.find((t) => t.id === desk.active);
+  const preparing = useRef(new Set<string>());
   const [coordinator] = useState(
     () =>
-      new Coordinator(studio, model, (id, result) => {
+      new Coordinator(studio, model, topics, (id, result) => {
         show((list) =>
-          list.map((t) => (t.id === id ? { ...t, ...result } : t)),
+          list.map((t) =>
+            t.id === id ? { ...t, resolving: false, ...result } : t,
+          ),
         );
         if (
           !result.work.revoked &&
@@ -128,19 +149,95 @@ function Conversation({ studio, model }: Props & { model: Model }) {
       ),
     [turns],
   );
-  const { ledger, list } = useLedger(
-    studio,
-    project?.doc.id ?? "",
-    !!project?.revision,
-  );
   const { review, check } = useReview(
     studio,
     project?.doc.active ?? "",
     ledger,
     coordinator,
   );
-  const [panel, panelTo] = useState<FollowPage>();
+  const [panel, panelTo] = useState<FollowPage | "topics">();
+  useEffect(() => {
+    if (check.topic && check.topic !== desk.active)
+      review.configure({ topic: "" });
+  }, [check.topic, desk.active, review]);
   const session = useRef(0);
+  useEffect(() => {
+    if (!model.endpoint || !project?.doc.id || !project.revision) return;
+    const version = session.current;
+    let mounted = true;
+    void topics
+      .restore()
+      .then((archive) => {
+        if (
+          !mounted ||
+          !archive ||
+          session.current !== version ||
+          topics.get().active !== archive.head.id
+        )
+          return;
+        show((rows) => (rows.length ? rows : restoreTurns(archive)));
+      })
+      .catch((e) => {
+        if (mounted) studio.toast(explain(e), true);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [topics, studio, model.endpoint, project?.doc.id, !!project?.revision]);
+  const useTopic = async (
+    id: string,
+    action: "resume" | "close" | "forget",
+    ordinal?: number,
+  ) => {
+    if (coordinator.hasWork(id))
+      throw Error("请先停止这个话题正在进行的工作。");
+    const prefix = ordinal ? "继续第" + ordinal + "轮的任务" : "";
+    if (
+      prefix &&
+      text.length + prefix.length + 1 > 8000 &&
+      !text.startsWith(prefix)
+    )
+      throw Error("输入框已满，请先保留或发送草稿。");
+    const archive = await topics.select(id, action);
+    if (action !== "resume") {
+      coordinator.detach(id);
+      if (action === "forget")
+        show((rows) =>
+          rows.filter((t) => t.archived !== id && t.work?.topic?.id !== id),
+        );
+      deliver(undefined);
+      return;
+    }
+    if (archive) {
+      const saved = restoreTurns(archive);
+      show((rows) => {
+        const ids = new Set(rows.map((row) => row.id));
+        return [...rows, ...saved.filter((row) => !ids.has(row.id))];
+      });
+      changeMode("auto");
+      openPanel();
+      aim("讨论写作");
+      if (prefix) {
+        write((s) => (s.startsWith(prefix) ? s : prefix + (s ? "\n" + s : "")));
+      }
+      reveal(
+        (
+          archive.page.turns.find((t) => t.ordinal === ordinal) ??
+          archive.page.turns.at(-1)
+        )?.id ?? "",
+      );
+    }
+  };
+  const reloadTopics = async () => {
+    if (active.length) throw Error("还有任务在进行，请先等它结束或停止任务。");
+    await topics.reload();
+    session.current++;
+    coordinator.reset(true);
+    review.reset();
+    allow({ ...privateAccess });
+    deliver(undefined);
+    studio.toast("已读取最新话题。选中想接回的那一项即可。");
+  };
   const outstanding = list.items.filter(
     (t) => t.status === "open" || t.status === "suggested",
   ).length;
@@ -168,12 +265,12 @@ function Conversation({ studio, model }: Props & { model: Model }) {
   const waiting = !!designId || active.length > 0;
   const thinking =
     !!designId || check.running || active.some((a) => a.phase === "running");
-  const input = useRef<HTMLTextAreaElement>(null);
   const pending = useRef<AbortController | undefined>(undefined);
   const visible = !!assistantOpen && !modal;
   const latest = turns.at(-1);
   const tailor = useTailor(studio, model, latest);
   const { live, manual, shelf } = tailor;
+  const input = useComposerInput(visible && !shelf && panel !== "topics");
   const readingChat = visible && !shelf && !panel;
   const {
     log,
@@ -181,12 +278,12 @@ function Conversation({ studio, model }: Props & { model: Model }) {
     latest: toLatest,
     away,
   } = useLogPosition(readingChat, turns);
-  const openPanel = (next?: FollowPage) => {
+  const openPanel = (next?: FollowPage | "topics") => {
     tailor.open(false);
     if (next) {
       dismiss(project?.doc.active ?? "");
       deliver(undefined);
-      setMode("auto");
+      setMode(untargetedMode);
       tailor.setMode(undefined);
       review.seen();
     }
@@ -209,7 +306,17 @@ function Conversation({ studio, model }: Props & { model: Model }) {
     to?: Target,
     editing?: Profile,
   ) => {
-    const route = destination(value, active, selection, to);
+    const base = destination(value, active, selection, to);
+    const route =
+      to || selection !== "auto"
+        ? base
+        : inTopic(
+            value,
+            base,
+            active,
+            () => topics.match(value).topic?.id,
+            (turn) => coordinator.topicOf(turn),
+          );
     const explicit =
       !!editing || (!fromDesktop && !!manual && manual !== "writing");
     const display =
@@ -280,11 +387,20 @@ function Conversation({ studio, model }: Props & { model: Model }) {
         return;
       review.reset();
       coordinator.reset(true);
-      setMode("auto");
+      void topics
+        .split(
+          next.context !== "none" ||
+            next.prose ||
+            next.notes ||
+            next.materials ||
+            !!next.followups,
+        )
+        .catch((e) => studio.toast(explain(e), true));
+      setMode(untargetedMode);
       deliver(undefined);
       allow(next);
     },
-    [scope, review, coordinator],
+    [scope, review, coordinator, topics, studio],
   );
   const local = designing && cue?.type !== "design" && !!cue;
   const edit = (p: Profile, suggestion?: string) => {
@@ -375,6 +491,7 @@ function Conversation({ studio, model }: Props & { model: Model }) {
     pending.current?.abort();
     pending.current = undefined;
     coordinator.reset();
+    void topics.split(false).catch((e) => studio.toast(explain(e), true));
     review.reset();
     panelTo(undefined);
     designingId("");
@@ -497,13 +614,15 @@ function Conversation({ studio, model }: Props & { model: Model }) {
       };
       void ledger
         .add(follow.items.map((text) => ({ text })))
-        .then((added) =>
+        .then(async (added) => {
+          const topic = coordinator.topicOf(turn);
+          if (topic) await topics.link(topic, ledger.references(follow.items));
           done(
             added.length
               ? "记入跟进 · " + added.map((i) => i.text).join("、")
               : "这件事已在跟进。",
-          ),
-        )
+          );
+        })
         .catch((e) => done(explain(e)));
     };
     if (!request && !attachment) {
@@ -532,6 +651,8 @@ function Conversation({ studio, model }: Props & { model: Model }) {
         !(follow.type === "remember" && follow.alsoWork && model.endpoint)
       ) {
         try {
+          const matched =
+            follow.type === "remember" ? topics.match(question) : undefined;
           const answer = await respondToFollow(
             follow,
             ledger,
@@ -539,6 +660,17 @@ function Conversation({ studio, model }: Props & { model: Model }) {
             !!model.endpoint,
           );
           if (epoch !== session.current) return true;
+          if (
+            matched?.topic &&
+            !matched.uncertain &&
+            follow.type === "remember"
+          ) {
+            await topics
+              .link(matched.topic.id, ledger.references(follow.items))
+              .catch((e) =>
+                studio.toast("事项已保存，未能关联话题。" + explain(e), true),
+              );
+          }
           const offline = follow.type === "remember" && follow.alsoWork;
           localReply(
             answer.note +
@@ -605,14 +737,18 @@ function Conversation({ studio, model }: Props & { model: Model }) {
         );
       }
       if (project) studio.buffer.finishComposition();
-      const place = cursor(studio);
-      const context = place ? selectionText(place, scope) : "";
+      const now = cursor(studio);
+      const context = now ? selectionText(now, scope) : "";
       if (scope.context !== "none" && !context) {
         studio.toast("没有可分享的节选。请重新选文，或选择不附文稿。", true);
         return false;
       }
+      if (preparing.current.has(question)) return false;
+      preparing.current.add(question);
+      const place = now && markPlace(now);
       const row: Turn = {
         id,
+        resolving: true,
         question,
         designing: false,
         uses: [],
@@ -621,7 +757,7 @@ function Conversation({ studio, model }: Props & { model: Model }) {
       };
       show((list) => appendTurn(list, row));
       try {
-        coordinator.start(
+        await coordinator.start(
           {
             id,
             mode: route.type === "new" ? route.mode : "single",
@@ -634,11 +770,15 @@ function Conversation({ studio, model }: Props & { model: Model }) {
           },
           route.type === "guide" ? route.job : undefined,
         );
+        if (session.current !== epoch) return false;
         remember(id);
       } catch (e) {
         show((list) => list.filter((t) => t.id !== id));
-        studio.toast(explain(e), true);
+        if (!(e instanceof DOMException && e.name === "AbortError"))
+          studio.toast(explain(e), true);
         return false;
+      } finally {
+        preparing.current.delete(question);
       }
       clear();
       return true;
@@ -735,6 +875,13 @@ function Conversation({ studio, model }: Props & { model: Model }) {
     direct,
     handle,
     rememberAnswer,
+    quote: (source, label) => {
+      const value = withQuote(text, source, label);
+      if (!value) return studio.toast(quoteTooLong);
+      changeMode("talk");
+      aim("讨论写作");
+      write(value);
+    },
     openPanel,
     preview,
     edit,
@@ -777,6 +924,7 @@ function Conversation({ studio, model }: Props & { model: Model }) {
       {(assistantOpen || turns.length > 0) && (
         <aside
           className="assistant-window"
+          data-writing="companion"
           data-touch={touchInput || undefined}
           aria-label={live.name + "对话"}
           hidden={!visible}
@@ -796,20 +944,49 @@ function Conversation({ studio, model }: Props & { model: Model }) {
               }}
             >
               <Avatar p={live} scene={scene} />
-              <span className="assistant-title">
-                <b>{live.name}</b>
-                <small
-                  title={
-                    model.endpoint
-                      ? model.model + " · " + new URL(model.endpoint).host
-                      : "未连接模型"
-                  }
-                >
-                  {model.model ? "主对话 · " + model.model : "写作助手"}
-                </small>
-              </span>
-              <ChevronDown size={13} />
+              {(!currentTopic || !project) && (
+                <>
+                  <span className="assistant-title">
+                    <b>{live.name}</b>
+                    <small
+                      title={
+                        model.endpoint
+                          ? model.model + " · " + new URL(model.endpoint).host
+                          : "未连接模型"
+                      }
+                    >
+                      {model.model ? "主对话 · " + model.model : "写作助手"}
+                    </small>
+                  </span>
+                  <ChevronDown size={13} />
+                </>
+              )}
             </button>
+            {currentTopic && project && (
+              <button
+                type="button"
+                className="topic-switch"
+                aria-label="切换本书话题"
+                aria-expanded={panel === "topics"}
+                disabled={!!designId}
+                title={
+                  currentTopic.title +
+                  " · " +
+                  model.model +
+                  " · " +
+                  new URL(model.endpoint).host
+                }
+                onClick={() =>
+                  openPanel(panel === "topics" ? undefined : "topics")
+                }
+              >
+                <span className="assistant-title">
+                  <b>{live.name}</b>
+                  <small>{currentTopic.title}</small>
+                </span>
+                <ChevronDown size={13} />
+              </button>
+            )}
             <span className="spacer" />
             {project && (
               <button
@@ -852,8 +1029,21 @@ function Conversation({ studio, model }: Props & { model: Model }) {
               onClick={() => studio.assistant(false)}
             />
           </header>
-          {panel && project && (
+          {panel === "topics" && project && (
+            <TopicPanel
+              store={topics}
+              back={() => openPanel("items")}
+              chat={() => openPanel()}
+              operate={useTopic}
+              reload={reloadTopics}
+              working={(id) => coordinator.hasWork(id)}
+              items={list.items}
+              persistent={model.remember !== false}
+            />
+          )}
+          {panel && panel !== "topics" && project && (
             <FollowPanel
+              topics={model.endpoint ? () => openPanel("topics") : undefined}
               ledger={ledger}
               review={review}
               model={model}
@@ -887,6 +1077,15 @@ function Conversation({ studio, model }: Props & { model: Model }) {
               <FileSearch size={14} />
               {reviewLabel}
               <ChevronDown size={13} />
+            </button>
+          )}
+          {!shelf && !panel && desk.error && project && (
+            <button
+              className="follow-status"
+              type="button"
+              onClick={() => openPanel("topics")}
+            >
+              话题记录未同步，查看并重新读取
             </button>
           )}
           {!shelf && !panel && visible && (
@@ -993,7 +1192,7 @@ function Conversation({ studio, model }: Props & { model: Model }) {
               />
             ))}
           </div>
-          {!shelf && (
+          {!shelf && panel !== "topics" && (
             <>
               {designing ? (
                 <div className="design-cue">

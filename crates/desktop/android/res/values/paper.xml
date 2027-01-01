@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="yz_paper_day">#FBFAF7</color>
+    <color name="yz_paper_night">#1B2221</color>
+    <color name="yz_paper">@color/yz_paper_day</color>
+    <style name="Theme.yanzhou.Paper" parent="Theme.yanzhou">
+        <item name="android:windowBackground">@color/yz_paper</item>
+        <item name="android:windowSplashScreenBackground">@color/yz_paper</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/yz_splash</item>
+    </style>
+</resources>

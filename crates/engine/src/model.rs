@@ -12,6 +12,140 @@ macro_rules! record {
 }
 
 record!(Empty {});
+
+// Assistant memory has a separate lifetime and concurrency boundary from
+// the manuscript. There are deliberately no fields for tool transcripts,
+// credentials, editor state, selection data or read grants.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum TopicState {
+    Open,
+    Waiting,
+    Paused,
+    Closed,
+}
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum ExchangeState {
+    Running,
+    Waiting,
+    Paused,
+    Answered,
+}
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum RecallKind {
+    Goal,
+    Person,
+    Place,
+    Event,
+    Rule,
+    Pending,
+    Proposal,
+}
+record!(TopicMemory {
+    ordinal: u32,
+    kind: RecallKind,
+    text: String,
+});
+// Resumable work is descriptive. No tool calls, permissions, execution
+// tokens, placements in the editor or credentials cross a restart.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum TopicMode {
+    Talk,
+    Plan,
+    Work,
+    Merge,
+}
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum TopicRole {
+    Writing,
+    Outline,
+    Person,
+    Time,
+    World,
+    Check,
+    Prose,
+    Ideas,
+}
+record!(TopicStep {
+    role: TopicRole,
+    goal: String,
+});
+record!(TopicTask {
+    id: String,
+    root: u32,
+    ordinal: u32,
+    trail: Option<Vec<u32>>,
+    mode: TopicMode,
+    state: ExchangeState,
+    series: bool,
+    merge: bool,
+    jobs: Vec<TopicStep>,
+    choices: Vec<String>,
+});
+record!(TopicHead {
+    id: String,
+    lane: String,
+    title: String,
+    state: TopicState,
+    updated_at: u64,
+    turns: u32,
+    memories: Vec<TopicMemory>,
+    linked: Vec<String>,
+    tasks: Option<Vec<TopicTask>>,
+});
+record!(TopicExchange {
+    id: String,
+    ordinal: u32,
+    state: ExchangeState,
+    question: String,
+    answer: String,
+});
+record!(TopicDesk {
+    generation: u64,
+    client: String,
+    lane: String,
+    active: Option<String>,
+    shared: bool,
+    topics: Vec<TopicHead>,
+});
+record!(TopicRead {
+    id: String,
+    topic: String,
+    before: Option<u32>,
+    generation: u64,
+});
+record!(TopicPage {
+    turns: Vec<TopicExchange>,
+    more: bool,
+});
+record!(TopicSearch {
+    id: String,
+    client: String,
+    generation: u64,
+    lane: String,
+    topic: Option<String>,
+    words: Vec<String>,
+});
+record!(TopicHit {
+    topic: String,
+    memory: TopicMemory,
+});
+record!(TopicCheckpoint {
+    id: String,
+    generation: u64,
+    client: String,
+    lane: String,
+    active: Option<String>,
+    shared: bool,
+    head: Option<TopicHead>,
+    exchange: Option<TopicExchange>,
+    forget: Option<String>,
+});
+record!(TopicReceipt { generation: u64 });
 record!(Details {
     title: String,
     genre: String,
@@ -340,7 +474,8 @@ record!(AssistantSearch {
     id: String,
     revision: u64,
     query: String,
-    include_notes: bool
+    include_notes: bool,
+    bookends_before: Option<String>
 });
 record!(Passage {
     chapter: String,

@@ -4,6 +4,7 @@ import { floatPet } from "./Desktop";
 import { desktop, explain } from "../../host/bridge";
 import { SwitchControl } from "../../shared/ui";
 import { connection, useModel } from "./connection";
+import { BudgetSettings } from "./topics/BudgetSettings";
 export function AssistantSettings({ studio }: Props) {
   const {
     prefs,
@@ -69,7 +70,7 @@ export function AssistantSettings({ studio }: Props) {
       >
         <p className="tip">
           使用兼容 Chat Completions
-          的本机或远程服务。只有发送问题时才连接，服务方能看到问题、搭档的名字和口吻、对话上下文和你允许使用的书稿资料。设计搭档时只发本次要求和当前造型描述。
+          的本机或远程服务。发送时，服务方能看到问题、搭档口吻、同一话题的上下文和你授权的资料。设计搭档时只发本次要求和当前造型描述。
         </p>
         <label>
           接口地址
@@ -80,7 +81,13 @@ export function AssistantSettings({ studio }: Props) {
             type="url"
             value={model.endpoint}
             onChange={(e) =>
-              set({ ...model, endpoint: e.target.value, key: "" })
+              set({
+                ...model,
+                endpoint: e.target.value,
+                key: "",
+                contextTokens: undefined,
+                workerTokens: undefined,
+              })
             }
             placeholder="http://127.0.0.1:11434/v1"
           />
@@ -92,7 +99,14 @@ export function AssistantSettings({ studio }: Props) {
             required
             maxLength={180}
             value={model.model}
-            onChange={(e) => set({ ...model, model: e.target.value })}
+            onChange={(e) =>
+              set({
+                ...model,
+                model: e.target.value,
+                contextTokens: undefined,
+                encoding: "auto",
+              })
+            }
             placeholder="填入服务中可用的模型 ID"
           />
         </label>
@@ -133,7 +147,14 @@ export function AssistantSettings({ studio }: Props) {
               type="text"
               maxLength={180}
               value={model.worker ?? ""}
-              onChange={(e) => set({ ...model, worker: e.target.value })}
+              onChange={(e) =>
+                set({
+                  ...model,
+                  worker: e.target.value,
+                  workerTokens: undefined,
+                  workerEncoding: "auto",
+                })
+              }
               placeholder="留空沿用主对话模型"
             />
           </label>
@@ -167,6 +188,7 @@ export function AssistantSettings({ studio }: Props) {
             />
           </div>
         </details>
+        <BudgetSettings model={model} set={set} />
         <details
           className="paint-settings"
           open={!!config.painter || undefined}
@@ -190,7 +212,11 @@ export function AssistantSettings({ studio }: Props) {
           </label>
         </details>
         <p className="tip">
-          只在本机记住地址、模型名与选项。切换作品或重新保存设置会结束当前对话。
+          密钥只保留到本次退出。
+          {model.remember === false
+            ? "本次聊天仅保留在窗口里。"
+            : "本书的公开问答会保存在本机。可在「话题记忆」中关闭。"}
+          更换服务或模型后需手动接回旧话题。
         </p>
         {error && (
           <p className="connection-error" role="alert">

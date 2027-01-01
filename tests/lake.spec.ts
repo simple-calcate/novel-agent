@@ -338,6 +338,48 @@ test("作者自选常用入口，重复选择会互换且保存，正文始终�
   await expect(orbit.locator(".at-sw")).toHaveAccessibleName("创作轨迹");
 });
 
+test("夜间启动在读到偏好前沿用暗色，进入另一个书房遵循它自己的设置", async ({
+  page,
+}) => {
+  await goto(page);
+  await btn(page, "设置").click();
+  await page.getByRole("switch", { name: "夜间模式" }).click();
+  const meta = page.locator('meta[name="theme-color"]');
+  await expect(meta).toHaveAttribute("content", "#1b2221");
+  let proceed!: () => void;
+  const pause = new Promise<void>((resolve) => {
+    proceed = resolve;
+  });
+  await page.route(
+    "**/api/v1/system.boot",
+    async (route) => {
+      const response = await route.fetch();
+      const json = await response.json();
+      json.result.workspace += "-new";
+      await pause;
+      await route.fulfill({ response, json });
+    },
+    { times: 1 },
+  );
+  await page.reload();
+  try {
+    await expect(page.locator("#boot-screen")).toHaveCSS(
+      "background-color",
+      "rgb(27, 34, 33)",
+    );
+    await expect(meta).toHaveAttribute("content", "#1b2221");
+  } finally {
+    proceed();
+  }
+  await expect(btn(page, "写正文")).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "paper");
+  await expect(meta).toHaveAttribute("content", "#fbfaf7");
+  await page.reload();
+  await expect(btn(page, "写正文")).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "night");
+  await expect(meta).toHaveAttribute("content", "#1b2221");
+});
+
 test("窄屏和横屏下仍可换到夜间，使用书房导航，写完后核对再回到稿纸", async ({
   page,
 }) => {
@@ -562,4 +604,118 @@ test("没有打开作品时也能在空书房设计搭档，重开和新稿继�
   await btn(page, "写正文").click();
   await expect(editor(page)).toBeFocused();
   await expect(btn(page, "月饼写作助手")).toBeVisible();
+});
+
+test("发布工具慢加载时可继续写，重开后使用最新保存的正文", async ({ page }) => {
+  await make(page, "渡口慢加载", "江南。");
+  let loads = 0;
+  let release!: () => void;
+  const waiting = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/assets/Publication-*.js", async (route) => {
+    loads++;
+    await waiting;
+    await route.continue();
+  });
+  await goto(page);
+  await btn(page, "写正文").click();
+  await expect(editor(page)).toBeFocused();
+  expect(loads).toBe(0);
+  await page.keyboard.press("Control+Alt+p");
+  await expect(page.getByText("正在读取章节…")).toBeVisible();
+  await expect.poll(() => loads).toBe(1);
+  await page.keyboard.press("Escape");
+  await expect(editor(page)).toBeFocused();
+  await page.keyboard.press("Control+End");
+  await page.keyboard.insertText("潮声。 // 不交稿");
+  await page.keyboard.press("Control+Alt+p");
+  await expect(page.getByText("正在读取章节…")).toBeVisible();
+  release();
+  await expect(page.locator(".proof-paper p")).toHaveText("江南。潮声。");
+  await page.keyboard.press("Escape");
+  await btn(page, "返回书房").click();
+  await btn(page, "章节发布").click();
+  await expect(page.locator(".proof-paper p")).toHaveText("江南。潮声。");
+  expect(loads).toBe(1);
+});
+
+test("助手和发布工具载入失败不会让稿纸消失，重试后可继续交稿", async ({
+  page,
+}) => {
+  await make(page, "仍在写", "江水。");
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.route("**/assets/Assistant-*.js", (route) => route.abort());
+  await page.route("**/assets/Publication-*.js", (route) => route.abort());
+  await goto(page);
+  const warning = page
+    .getByRole("alert")
+    .filter({ hasText: "写作助手未能加载" });
+  await expect(warning).toBeVisible();
+  await page.unroute("**/assets/Assistant-*.js");
+  await warning.getByRole("button", { name: "关闭" }).click();
+  await btn(page, "写正文").click();
+  await expect(editor(page)).toBeFocused();
+  await page.keyboard.press("Control+End");
+  await page.keyboard.insertText("潮起。");
+  await page.keyboard.press("Control+Alt+p");
+  await expect(page.getByText(/发布工具暂时无法打开/)).toBeVisible();
+  await page.unroute("**/assets/Publication-*.js");
+  await page.keyboard.press("Escape");
+  await expect(editor(page)).toHaveText("江水。潮起。");
+  await expect(editor(page)).toBeFocused();
+  await page.keyboard.press("Control+Alt+p");
+  await btn(page, "重新加载发布工具").click();
+  await expect(page.locator(".proof-paper p")).toHaveText("江水。潮起。");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Alt+a");
+  await warning.getByRole("button", { name: "重试" }).click();
+  await expect(btn(page, "收起小鹭")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("助手跟随实际接口装配，重命名供应模块不影响对话，缺少接口时正文照常保存", async ({
+  page,
+}) => {
+  const project = await make(page, "互换供应模块", "木船。");
+  let complete = true;
+  await page.route("**/api/v1/system.boot", async (route) => {
+    const response = await route.fetch();
+    const data = await response.json();
+    const assistant = data.result.plan.modules.find(
+      (m: { id: string }) => m.id === "assistant",
+    );
+    assistant.id = "another.provider";
+    if (!complete)
+      assistant.methods = assistant.methods.filter(
+        (method: string) => method !== "assistant.search",
+      );
+    await route.fulfill({ response, json: data });
+  });
+  await goto(page);
+  await btn(page, "小鹭写作助手").click();
+  await expect(page.locator(".ask textarea")).toBeVisible();
+  await btn(page, "收起小鹭").click();
+  complete = false;
+  await page.reload();
+  await expect(btn(page, "写正文")).toBeVisible();
+  await btn(page, "写正文").click();
+  await expect(editor(page)).toBeFocused();
+  await expect(btn(page, "小鹭写作助手")).toHaveCount(0);
+  await page.keyboard.press("Alt+a");
+  const failure = page.getByRole("alert");
+  await expect(failure).toContainText("未提供完整的写作助手接口");
+  await failure.getByRole("button", { name: "关闭" }).click();
+  await expect(editor(page)).toBeFocused();
+  await page.keyboard.press("Control+End");
+  await page.keyboard.insertText("顺流而下。");
+  await btn(page, "返回书房").click();
+  const saved = await rpc(page, "book.open", { id: project.doc.id });
+  const { body } = await rpc(page, "chapter.read", {
+    id: saved.doc.id,
+    revision: saved.revision,
+    chapter: saved.doc.active,
+  });
+  expect(body).toBe("木船。顺流而下。");
 });

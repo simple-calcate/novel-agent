@@ -1,3 +1,4 @@
+import { touchInput } from "../host/bridge";
 import {
   autocompletion,
   acceptCompletion,
@@ -16,14 +17,14 @@ import {
   EditorView,
   ViewPlugin,
   hoverTooltip,
+  tooltips,
   keymap,
   type ViewUpdate,
 } from "@codemirror/view";
 import { isolateHistory } from "@codemirror/commands";
-import type { Card, Chapter, Margin } from "../host/protocol";
+import type { Card, Chapter, Margin, Margins } from "../host/protocol";
 import {
   commentAt,
-  definition,
   insertBlock,
   kinds,
   mapNotes,
@@ -33,56 +34,13 @@ import {
   trigger,
   type Kind,
 } from "./notation";
+import { ReferenceIndex, type Entry, type Snippet } from "./referenceIndex";
 import "./references.css";
+export type { Entry } from "./referenceIndex";
 
-export type Entry = {
-  kind: Kind;
-  label: string;
-  content: string;
-  note?: Margin;
-  target?: string;
-  source: string;
-};
-type Snippet = { title: string; body: string };
 const refresh = StateEffect.define<null>();
-const category = (s: string): Kind =>
-  s === "person" || s === "outline" || s === "world" || s === "time"
-    ? s
-    : "extra";
 const firstLine = (s: string) =>
   Array.from(s.slice(0, 130).replace(/\s+/g, " ")).slice(0, 44).join("");
-// Resolve a mention by longest name, independently of how many entries
-// share the same initial. A static index covers the rest of the manuscript.
-type Branch = Map<string, Branch> & { entry?: Entry };
-class Lexicon {
-  readonly items: Entry[] = [];
-  readonly root: Branch = new Map();
-  add(entry: Entry) {
-    this.items.push(entry);
-    const { label, kind } = entry;
-    if (label.length < 2 || kind === "extra") return;
-    let node = this.root;
-    for (let n = 0; n < label.length; n++) {
-      let branch = node.get(label[n]);
-      if (!branch) {
-        branch = new Map();
-        node.set(label[n], branch);
-      }
-      node = branch;
-    }
-    node.entry ??= entry;
-  }
-  find(text: string, at: number) {
-    let node: Branch | undefined = this.root,
-      item: Entry | undefined;
-    for (let i = at; i < text.length; i++) {
-      node = node.get(text[i]);
-      if (!node) break;
-      if (node.entry) item = node.entry;
-    }
-    return item;
-  }
-}
 export class References {
   onJump?: (note: Margin) => void;
   onCard?: (card: Card) => void;
@@ -92,24 +50,13 @@ export class References {
     this.explicit = {
       kind,
       pos: view.state.selection.main.head,
-      chapter: this.chapter,
+      chapter: this.index.chapter,
     };
     startCompletion(view);
   }
   onUse?: (entry: Entry, action: "read" | "cite") => void;
-  private saved = new Map<string, Margin[]>();
-  private live: Margin[] = [];
-  private chapter = "";
-  private cards: Card[] = [];
-  private chapters: Chapter[] = [];
-  private templates: Snippet[] = [];
-  private headings: Entry[] = [];
+  private index = new ReferenceIndex();
   private listeners = new Set<() => void>();
-  private local = new Lexicon();
-  private others = new Lexicon();
-  private labels = new Map<string, string>();
-  private outside: Margin[] = [];
-  private all?: Margin[];
   private notification = false;
   subscribe = (fn: () => void) => {
     this.listeners.add(fn);
@@ -117,9 +64,13 @@ export class References {
       this.listeners.delete(fn);
     };
   };
-  notes = () => (this.all ??= this.live.concat(this.outside));
+  notes = () => this.index.notes();
+  outlines = () => this.index.outlines;
   get current() {
-    return this.live;
+    return this.index.current;
+  }
+  candidates(kind: Kind, query: string) {
+    return this.index.candidates(kind, query);
   }
   private changed() {
     if (this.notification) return;
@@ -131,164 +82,47 @@ export class References {
   }
   reset() {
     this.explicit = undefined;
-    this.saved.clear();
-    this.live = [];
-    this.chapter = "";
-    this.all = [];
-    this.cards = [];
-    this.chapters = [];
-    this.headings = [];
-    this.labels.clear();
-    this.local = new Lexicon();
-    this.others = new Lexicon();
-    this.outside = [];
+    this.index = new ReferenceIndex();
   }
-  // Refreshing a note re-indexes only the annotated lines. A 5000-chapter
-  // catalogue is built once, never walked on a normal prose keystroke.
-  configure(cards: Card[], chapters: Chapter[], templates: Snippet[]) {
-    this.cards = cards;
-    this.chapters = chapters;
-    this.templates = templates;
-    this.headings = chapters.map((c) => ({
-      kind: "outline",
-      label: c.title,
-      content: "章节目录",
-      source: c.title,
-      target: c.id,
-    }));
-    this.labels = new Map(chapters.map((c) => [c.id, c.title]));
-    for (const key of this.saved.keys())
-      if (!this.labels.has(key)) this.saved.delete(key);
-    this.index();
+  configure(
+    cards: Card[],
+    chapters: Chapter[],
+    templates: Snippet[],
+    view?: EditorView,
+  ) {
+    if (this.index.configure(cards, chapters, templates)) this.refresh(view);
   }
-  hydrate(notes: Margin[], view?: EditorView) {
-    const grouped = new Map<string, Margin[]>();
-    for (const note of notes) {
-      if (
-        note.chapter === this.chapter ||
-        !this.labels.has(note.chapter) ||
-        this.saved.has(note.chapter)
-      )
-        continue;
-      const rows = grouped.get(note.chapter) ?? [];
-      rows.push(note);
-      grouped.set(note.chapter, rows);
-    }
-    for (const [key, rows] of grouped) this.saved.set(key, rows);
-    this.index();
+  private refresh(view?: EditorView) {
+    this.changed();
     if (view) view.dispatch({ effects: refresh.of(null) });
   }
-  open(chapter: string, doc: Text) {
-    if (this.labels.has(this.chapter)) this.saved.set(this.chapter, this.live);
-    this.chapter = chapter;
-    this.live = scanNotes(chapter, doc);
-    this.index();
-  }
-  private definitions(notes: Margin[]) {
-    const lexicon = new Lexicon();
-    for (const note of notes) {
-      const d = definition(note.text);
-      if (d)
-        lexicon.add({
-          ...d,
-          note,
-          source:
-            (this.labels.get(note.chapter) ?? "本章") +
-            " · 第 " +
-            note.line +
-            " 段",
-        });
+  async hydrate(source: Promise<Margins>, openedAt: number, view?: EditorView) {
+    // reset() replaces the index even if we immediately reopen the same
+    // book. A chapter switch or a renderer change keeps the same index.
+    const index = this.index;
+    try {
+      const result = await source;
+      if (index !== this.index) return;
+      if (result.revision < openedAt) throw Error("收到的注释版本已过期。");
+      if (index.hydrate(result.notes)) this.refresh(view);
+    } catch (error) {
+      if (index === this.index) throw error;
     }
-    return lexicon;
   }
-  private index() {
-    this.outside = [];
-    for (const c of this.chapters)
-      if (c.id !== this.chapter) {
-        const list = this.saved.get(c.id);
-        if (list) for (const note of list) this.outside.push(note);
-      }
-    this.others = this.definitions(this.outside);
-    for (const c of this.cards)
-      if (c.category !== "reason")
-        this.others.add({
-          kind: category(c.category),
-          label: c.title,
-          content: c.content,
-          target: c.id,
-          source: "作品素材",
-        });
-    this.local = this.definitions(this.live);
-    this.all = undefined;
+  open(chapter: string, doc: Text) {
+    this.explicit = undefined;
+    this.index.open(chapter, scanNotes(chapter, doc));
     this.changed();
   }
   private update(u: ViewUpdate) {
     const next = mapNotes(
-      this.chapter,
-      this.live,
+      this.index.chapter,
+      this.index.current,
       u.startState.doc,
       u.state.doc,
       u.changes,
     );
-    if (next === this.live) return;
-    if (
-      next.length === this.live.length &&
-      next.every((n, i) => {
-        const prev = this.live[i];
-        return (
-          prev.from === n.from &&
-          prev.to === n.to &&
-          prev.line === n.line &&
-          prev.text === n.text
-        );
-      })
-    )
-      return;
-    this.live = next;
-    this.local = this.definitions(next);
-    this.all = undefined;
-    this.changed();
-  }
-  private find(text: string, at: number) {
-    const a = this.local.find(text, at),
-      b = this.others.find(text, at);
-    return a && (!b || a.label.length >= b.label.length) ? a : b;
-  }
-  candidates(kind: Kind, query: string) {
-    const results: Entry[] = [],
-      labels = new Set<string>();
-    const append = (entry: Entry) => {
-      if (
-        (entry.kind === kind ||
-          (kind === "extra" && entry.kind === "template")) &&
-        !labels.has(entry.label) &&
-        (!query ||
-          entry.label.toLowerCase().includes(query) ||
-          entry.content.slice(0, 200).toLowerCase().includes(query))
-      ) {
-        labels.add(entry.label);
-        results.push(entry);
-      }
-    };
-    for (const pool of [this.local, this.others])
-      for (const item of pool.items) {
-        if (results.length >= 60) break;
-        append(item);
-      }
-    if (kind === "outline")
-      for (const item of this.headings) {
-        if (results.length >= 60) break;
-        append(item);
-      }
-    if (kind === "extra")
-      for (const s of this.templates)
-        append({
-          kind: "template",
-          label: s.title,
-          content: s.body,
-          source: "插入模板",
-        });
-    return results.slice(0, 60);
+    if (this.index.edit(next)) this.changed();
   }
   private choices = (ctx: CompletionContext) => {
     const line = ctx.state.doc.lineAt(ctx.pos);
@@ -299,7 +133,7 @@ export class References {
       pending &&
       ctx.explicit &&
       pending.pos === ctx.pos &&
-      pending.chapter === this.chapter;
+      pending.chapter === this.index.chapter;
     const hit = manual
       ? { kind: pending.kind, width: 0, query: "" }
       : trigger(before.slice(-144));
@@ -357,11 +191,13 @@ export class References {
       kinds[item.kind] +
       " · " +
       item.source +
-      (item.note
-        ? "　Ctrl 点击看原句"
-        : item.target && this.cards.some((c) => c.id === item.target)
-          ? "　Ctrl 点击看详情"
-          : "");
+      (touchInput
+        ? ""
+        : item.note
+          ? "　Ctrl 点击看原句"
+          : item.target && this.index.cards.some((c) => c.id === item.target)
+            ? "　Ctrl 点击看详情"
+            : "");
     node.append(label, detail, source);
     return node;
   }
@@ -399,9 +235,9 @@ export class References {
                 }).range(from + span.to, to),
               );
           }
-          if (this.local.root.size || this.others.root.size)
+          if (this.index.hasMentions)
             for (let j = 0; j < text.length; j++) {
-              const item = this.find(text, j);
+              const item = this.index.find(text, j);
               if (!item) continue;
               const name = item.label;
               marks.push(
@@ -467,9 +303,9 @@ export class References {
           )
             return false;
           const target = e.target.closest<HTMLElement>("[data-reference]");
-          const entry = this.find(target?.dataset.reference ?? "", 0);
+          const entry = this.index.find(target?.dataset.reference ?? "", 0);
           if (entry?.target && this.onCard) {
-            const card = this.cards.find((c) => c.id === entry.target);
+            const card = this.index.cards.find((c) => c.id === entry.target);
             if (card) {
               e.preventDefault();
               this.onCard(card);
@@ -490,7 +326,7 @@ export class References {
               ? (dom.node as Element)
               : dom.node.parentElement
           )?.closest<HTMLElement>("[data-reference]");
-          const item = this.find(el?.dataset.reference ?? "", 0);
+          const item = this.index.find(el?.dataset.reference ?? "", 0);
           if (!item || !el) return null;
           const start = view.posAtDOM(el);
           return {
@@ -502,7 +338,23 @@ export class References {
         },
         { hoverTime: 280, hideOnChange: true },
       ),
+      // Keep candidates inside the visible manuscript. Android shortens the
+      // window for the IME, and the thumb toolbar occupies the last row.
+      touchInput
+        ? tooltips({
+            tooltipSpace(view) {
+              const box = view.dom.getBoundingClientRect();
+              return {
+                left: Math.max(4, box.left),
+                right: Math.min(innerWidth - 4, box.right),
+                top: Math.max(4, box.top),
+                bottom: Math.min(innerHeight - 4, box.bottom - 3),
+              };
+            },
+          })
+        : [],
       autocompletion({
+        aboveCursor: touchInput,
         override: [this.choices],
         defaultKeymap: false,
         selectOnOpen: false,

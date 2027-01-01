@@ -21,9 +21,12 @@
   --brass: #cda871;
 }
 .lake-shell {
+  /* Measure the book against its own sheets. A keyboard can shorten the
+     editor underneath them while the cover is still moving. */
+  container: lake / size;
   --rim: 50.3vw;
   --left: clamp(26px, 4.4vw, 100px);
-  --ring: min(44.7vw, 72vh, 790px);
+  --ring: min(44.7vw, 72cqh, 790px);
   --sheet: #f7f3e8;
   --coast: #9e8a62;
   --heaven: #fff8e7;
@@ -34,7 +37,21 @@
   flex-direction: column;
   isolation: isolate;
 }
-.lake-shell.on-lake {
+.lake-actions,
+.lake-action-leaf,
+.lake-cover-leaf {
+  position: absolute;
+  inset: 0;
+}
+.lake-cover-leaf {
+  pointer-events: none;
+}
+.lake-cover-leaf > :is(.lake-cover-copy, .lake-art-tools, .lake-bottom) {
+  pointer-events: auto;
+}
+.lake-action-leaf {
+  pointer-events: none;
+  isolation: isolate;
   background:
     radial-gradient(ellipse 55% 86% at 74% 46%, #fffef7aa, transparent 80%),
     radial-gradient(ellipse 40% 30% at 100% 101%, #83a9a137, transparent),
@@ -44,12 +61,12 @@
   --sheet: #142224;
   --coast: #bb9c63;
 }
-[data-theme="night"] .lake-shell.on-lake {
+[data-theme="night"] .lake-action-leaf {
   background:
     radial-gradient(ellipse 45% 55% at 74% 48%, #233e3c, transparent),
     var(--sheet);
 }
-.lake-shell.on-lake:before {
+.lake-action-leaf:before {
   content: "";
   position: absolute;
   inset: 0;
@@ -58,12 +75,107 @@
   opacity: 0.45;
   pointer-events: none;
 }
+
+/* The static paper is cut along the gold rim before the first click.
+   Keeping the moving compass outside the mask avoids repainting the whole
+   sheet for a spinning ornament or hover state. */
+.lake-shell.on-lake {
+  --fold: calc(var(--rim) + 7px) 78% at 0 50%;
+  --cover-out: translate3d(calc(-1 * var(--rim) - 12px), 0, 0);
+  --actions-out: translate3d(63vw, 0, 0);
+  --open-time: 620ms;
+  --unfold: cubic-bezier(0.33, 0.04, 0.18, 1);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .lake-actions,
+  .lake-cover-leaf {
+    will-change: transform;
+  }
+}
+.lake-shell[data-entry="waiting"] .lake-write:after {
+  animation: lake-wait 1.25s 120ms ease-out infinite;
+}
+@keyframes lake-wait {
+  from {
+    transform: scale(1);
+    opacity: 1;
+    border-color: #ecd596;
+  }
+  to {
+    transform: scale(1.3);
+    opacity: 0;
+    border-color: #ecd596;
+  }
+}
+.lake-shell[data-entry="parting"] {
+  position: absolute;
+  inset: 0;
+  z-index: 14;
+  pointer-events: none;
+  overflow: hidden;
+}
+.lake-action-leaf {
+  -webkit-mask-image: radial-gradient(
+    ellipse var(--fold),
+    transparent calc(100% - 1px),
+    #000 100%
+  );
+  mask-image: radial-gradient(
+    ellipse var(--fold),
+    transparent calc(100% - 1px),
+    #000 100%
+  );
+}
+.lake-action-leaf:after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    ellipse var(--fold),
+    var(--coast) 100%,
+    #c7a46636 calc(100% + 1.2px),
+    transparent calc(100% + 14px)
+  );
+}
+.lake-shell[data-entry="parting"] :is(.lake-cover-leaf, .lake-brand) {
+  animation: lake-open-cover var(--open-time) var(--unfold) both;
+}
+.lake-shell[data-entry="parting"] .lake-actions,
+.lake-shell[data-entry="parting"] .lake-head :is(nav, .lake-tools) {
+  animation: lake-open-actions var(--open-time) var(--unfold) both;
+}
+.lake-shell[data-entry="parting"] .lake-head {
+  animation: lake-head-out 210ms ease-in both;
+}
+.lake-shell[data-entry="parting"] + .lake-writer .manuscript {
+  animation: lake-ink 360ms ease-out both;
+}
+@keyframes lake-open-cover {
+  to {
+    transform: var(--cover-out);
+  }
+}
+@keyframes lake-open-actions {
+  to {
+    transform: var(--actions-out);
+  }
+}
+@keyframes lake-head-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes lake-ink {
+  from {
+    opacity: 0.36;
+  }
+}
 .lake-head {
   display: flex;
   align-items: center;
   gap: clamp(18px, 2.5vw, 56px);
   padding: 0 clamp(20px, 3.15vw, 86px);
-  min-height: clamp(65px, 9vh, 100px);
+  min-height: clamp(65px, 9cqh, 100px);
   position: relative;
   z-index: 3;
   flex: none;
@@ -158,7 +270,7 @@
 .lake-content {
   max-width: 1210px;
   margin: 0 auto;
-  padding: clamp(25px, 5vh, 76px) var(--gutter) 92px;
+  padding: clamp(25px, 5cqh, 76px) var(--gutter) 92px;
   animation: place 0.35s var(--ease);
 }
 .lake-content .section-title {
@@ -268,14 +380,14 @@
   margin-right: -7px;
 }
 .lake-cover-copy h1 {
-  margin-top: clamp(12px, 1.85vh, 24px);
-  font: normal clamp(42px, min(5.1vw, 8.35vh), 112px)/1.19 var(--hand);
+  margin-top: clamp(12px, 1.85cqh, 24px);
+  font: normal clamp(42px, min(5.1vw, 8.35cqh), 112px)/1.19 var(--hand);
 }
 .lake-cover-copy h1.long {
-  font-size: clamp(29px, min(3.45vw, 6.1vh), 84px);
+  font-size: clamp(29px, min(3.45vw, 6.1cqh), 84px);
 }
 .lake-cover-copy h1.very-long {
-  font-size: clamp(23px, min(2.65vw, 4.5vh), 60px);
+  font-size: clamp(23px, min(2.65vw, 4.5cqh), 60px);
   max-width: 82%;
 }
 .lake-cover-copy h1 button {
@@ -304,9 +416,9 @@
 }
 .lake-synopsis {
   text-align: left;
-  max-width: min(18vw, 34vh, 27em);
-  margin-top: clamp(15px, 2.5vh, 34px);
-  font: 400 clamp(13px, min(1.11vw, 1.95vh), 20px)/2.05 var(--serif);
+  max-width: min(18vw, 34cqh, 27em);
+  margin-top: clamp(15px, 2.5cqh, 34px);
+  font: 400 clamp(13px, min(1.11vw, 1.95cqh), 20px)/2.05 var(--serif);
   letter-spacing: 0.04em;
   color: #edeadce3;
   -webkit-line-clamp: 4;
@@ -318,7 +430,7 @@
 .lake-art-tools,
 .lake-bottom {
   position: absolute;
-  bottom: clamp(22px, 4vh, 50px);
+  bottom: clamp(22px, 4cqh, 50px);
   display: flex;
   align-items: center;
   color: var(--heaven);
@@ -390,7 +502,7 @@
 .ink-water {
   position: absolute;
   width: 69%;
-  height: min(37vh, 30vw);
+  height: min(37cqh, 30vw);
   bottom: -6%;
   right: -6%;
   color: var(--coast);
@@ -402,7 +514,9 @@
   position: absolute;
   top: 51%;
   left: 74.85%;
-  transform: translate(-50%, -50%);
+  /* Leave the settled labels on the layout grid. A fractional transform
+     here resamples the entire group inside the moving paper layer. */
+  margin: calc(-0.5 * var(--ring)) 0 0 calc(-0.5 * var(--ring));
   width: var(--ring);
   height: var(--ring);
   font-size: calc(var(--ring) * 0.025);
@@ -412,7 +526,7 @@
 @keyframes place-orbit {
   from {
     opacity: 0;
-    transform: translate(-50%, -48%) scale(0.976);
+    transform: translateY(2%) scale(0.976);
   }
 }
 .ink-orbit {
@@ -629,10 +743,10 @@
   top: 76.4%;
 }
 
-@media (min-width: 721px) and (max-width: 1050px) {
+@media (min-width: 560px) and (max-width: 1050px) {
   .lake-shell {
     --left: 3.2vw;
-    --ring: min(46vw, 71vh);
+    --ring: min(46vw, 71cqh);
   }
   .lake-head {
     gap: 1.5vw;
@@ -669,9 +783,7 @@
   .lake-art-tools .icon-btn {
     width: 26px;
   }
-  .lake-art-tools:has(button[aria-label="恢复默认题图"])
-    + .lake-compass
-    + .lake-bottom {
+  .lake-art-tools:has(button[aria-label="恢复默认题图"]) + .lake-bottom {
     max-width: calc(0.8 * var(--rim) - var(--left) - 90px);
   }
   .lake-bottom .lake-import svg {
@@ -689,7 +801,7 @@
     font-size: 14px;
   }
 }
-@media (min-width: 721px) and (max-aspect-ratio: 5/4) {
+@container lake (min-width: 721px) and (max-aspect-ratio: 5/4) {
   .lake-picture:not(.personal) img {
     object-position: 42% 51%;
   }
@@ -700,22 +812,22 @@
     max-width: 17vw;
   }
 }
-@media (min-width: 721px) and (min-aspect-ratio: 2/1) {
+@container lake (min-width: 721px) and (min-aspect-ratio: 2/1) {
   .lake-cover-copy {
     top: 17%;
   }
   .lake-cover-copy h1:not(.long, .very-long) {
-    font-size: min(4.8vw, 8.2vh);
+    font-size: min(4.8vw, 8.2cqh);
   }
   .lake-cover-copy h1 {
-    margin-top: 1.9vh;
+    margin-top: 1.9cqh;
     max-width: 83%;
   }
   .lake-synopsis {
     line-height: 1.7;
     max-width: 18vw;
     -webkit-line-clamp: 3;
-    margin-top: 1.7vh;
+    margin-top: 1.7cqh;
   }
   .lake-picture:after {
     background:
@@ -723,12 +835,28 @@
       linear-gradient(transparent 60%, #01191bde);
   }
 }
-@media (max-width: 720px), (max-aspect-ratio: 9/11) {
-  .lake-shell {
-    --ring: min(95vw, 56vh, 640px);
+@container lake (max-width: 559px) or ((max-width: 720px) and (min-height: 526px)) or (max-aspect-ratio: 9/11) {
+  .lake-home {
+    --ring: min(95vw, 56cqh, 640px);
     --left: 6vw;
     --split: 40%;
     --panel: calc(100% - var(--split));
+  }
+  .on-lake .lake-home {
+    /* Keep percentage radii pure. Some WebViews reject mixed px + %
+       gradient radii and would leave a straight edge over the page. */
+    --fold: 92% var(--split) at 50% 0%;
+    --cover-out: translate3d(0, calc(-1 * var(--split) - 9px), 0);
+    --actions-out: translate3d(0, 70%, 0);
+    --open-time: 535ms;
+  }
+  .lake-shell[data-entry="parting"] .lake-head {
+    --open-time: 535ms;
+    --cover-out: translate3d(0, min(-230px, -41cqh), 0);
+    animation: lake-open-cover var(--open-time) var(--unfold) both;
+  }
+  .lake-shell[data-entry="parting"] .lake-head :is(nav, .lake-tools) {
+    animation: none;
   }
   .lake-head {
     padding: 0 3.5vw;
@@ -810,15 +938,15 @@
   .lake-cover-copy h1,
   .lake-cover-copy h1.long,
   .lake-cover-copy h1.very-long {
-    font-size: clamp(26px, min(8.7vw, 5vh), 49px);
+    font-size: clamp(26px, min(8.7vw, 5cqh), 49px);
     margin-top: 6px;
   }
   .lake-cover-copy h1.long {
-    font-size: clamp(21px, min(6.7vw, 4vh), 35px);
+    font-size: clamp(21px, min(6.7vw, 4cqh), 35px);
   }
   .lake-cover-copy h1.very-long {
     max-width: 95%;
-    font-size: clamp(17px, 3vh, 30px);
+    font-size: clamp(17px, 3cqh, 30px);
   }
   .lake-synopsis {
     max-width: 40vw;
@@ -828,7 +956,7 @@
   }
   .lake-art-tools,
   .lake-bottom {
-    top: calc(var(--split) - 6vh - 32px);
+    top: calc(var(--split) - 6cqh - 32px);
     bottom: auto;
     height: 34px;
   }
@@ -861,7 +989,7 @@
   }
   .ink-water {
     width: 100%;
-    height: 23vh;
+    height: 23cqh;
     bottom: -3%;
   }
   .lake-content {
@@ -887,10 +1015,10 @@
     gap: 5px;
   }
 }
-@media (max-height: 655px) and (max-width: 720px) {
-  .lake-shell {
+@container lake ((max-height: 655px) and (max-width: 559px)) or ((min-height: 526px) and (max-height: 655px) and (max-width: 720px)) {
+  .lake-home {
     --split: 43%;
-    --ring: min(90vw, 55vh);
+    --ring: min(90vw, 55cqh);
   }
   .lake-cover-copy {
     top: 56px;
@@ -900,7 +1028,7 @@
     display: none;
   }
 }
-@media (min-width: 721px) and (max-height: 490px) {
+@container lake (min-width: 560px) and (max-height: 525px) {
   .lake-head {
     min-height: 53px;
   }
@@ -922,14 +1050,66 @@
     bottom: 18px;
   }
 }
-@media (max-width: 720px) and (max-height: 525px), (max-height: 385px) {
-  .lake-shell.on-lake {
+@container lake (min-width: 560px) and (max-width: 720px) and (max-height: 525px) {
+  .lake-head {
+    min-height: 44px;
+    gap: 7px;
+  }
+  .lake-head nav button {
+    font-size: 13px;
+    letter-spacing: 0.04em;
+    padding-inline: 0;
+  }
+  .lake-head nav {
+    gap: 7px;
+  }
+  .lake-tools .icon-btn {
+    width: 27px;
+  }
+  .lake-head .lake-brand img {
+    width: 28px;
+    height: 28px;
+  }
+  .lake-head .lake-brand strong {
+    font-size: 21px;
+  }
+  .lake-tools:before,
+  .lake-bottom .shelf-toggle svg {
+    display: none;
+  }
+  .lake-tools {
+    gap: 0;
+  }
+  .lake-bottom button:not(.icon-btn) {
+    gap: 4px;
+  }
+  .lake-bottom {
+    gap: 5px;
+  }
+  .lake-cover-copy h1 {
+    font-size: clamp(24px, 5vw, 34px);
+  }
+  .lake-cover-copy h1.very-long {
+    font-size: 20px;
+  }
+  .lake-synopsis {
+    margin-top: 10px;
+  }
+  .lake-compass {
+    top: 53%;
+  }
+  .lake-destination b {
+    font-size: 13px;
+  }
+}
+@media (max-width: 559px) and (max-height: 525px), (max-height: 309px) {
+  .lake-shell.on-lake:not([data-entry="parting"]) {
     overflow: auto;
   }
+}
+@container lake ((max-width: 559px) and (max-height: 525px)) or (max-height: 309px) {
   .lake-home {
     min-height: 525px;
-  }
-  .lake-shell {
     --ring: min(85vw, 294px);
   }
   .lake-head {
@@ -1161,7 +1341,7 @@
 }
 
 .lake-destination b {
-  max-width: 112%;
+  max-width: max(112%, 4.8em);
   overflow: hidden;
   text-overflow: ellipsis;
 }

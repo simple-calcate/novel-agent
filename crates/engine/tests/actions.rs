@@ -387,3 +387,180 @@ fn accepted_assistant_text_replays_but_never_becomes_a_manual_target() {
         }
     }
 }
+
+#[test]
+fn search_applies_limits_in_the_authors_chapter_order_even_after_a_move() {
+    let mut e = Engine::memory(false).unwrap();
+    let chapters: Vec<_> = (0..160)
+        .map(|i| {
+            json!({
+                "title":format!("第{i}章"),
+                "body":format!("🚣{i}。SeaFog初现。 // 不公开的短笺\n／／ 只供自用")
+            })
+        })
+        .collect();
+    let p = e
+        .call(
+            "book.create",
+            json!({
+                "origin":"original","recording":true,
+                "details":{"title":"渡河","genre":"奇幻","cover":"ink","goal":0,"synopsis":""},
+                "chapters":chapters
+            }),
+        )
+        .unwrap();
+    let id = p["doc"]["id"].as_str().unwrap();
+    let find = json!({"query":"sEAFoG初","id":id});
+    let before = e.call("library.search", find.clone()).unwrap();
+    let omitted = p["doc"]["chapters"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|chapter| {
+            !before
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|hit| hit["chapter"] == chapter["id"])
+        })
+        .unwrap()["id"]
+        .clone();
+    send(
+        &mut e,
+        id,
+        1,
+        vec![json!({"type":"move","chapter":omitted,"index":0})],
+    );
+    let updated = e.call("book.open", json!({"id":id})).unwrap();
+    let ordered = updated["doc"]["chapters"].as_array().unwrap();
+    let hits = e.call("library.search", find).unwrap();
+    assert_eq!(hits.as_array().unwrap().len(), 60);
+    for (i, h) in hits.as_array().unwrap().iter().enumerate() {
+        assert_eq!(h["chapter"], ordered[i]["id"], "hit {i}");
+        assert!(h["excerpt"].as_str().unwrap().contains("SeaFog初现"));
+    }
+    let assistant = e
+        .call(
+            "assistant.search",
+            json!({"id":id,"revision":2,"query":"SeaFOG初","includeNotes":false}),
+        )
+        .unwrap();
+    assert_eq!(assistant.as_array().unwrap().len(), 12);
+    for (i, h) in assistant.as_array().unwrap().iter().enumerate() {
+        assert_eq!(h["chapter"], ordered[i]["id"]);
+        assert_eq!(h["line"], 1);
+        assert!(!h["text"].as_str().unwrap().contains("短笺"));
+    }
+    let earlier = |end: usize| {
+        json!({
+            "id":id, "revision":2,"query":"seaFoG初","includeNotes":false,
+            "bookendsBefore":ordered[end]["id"]
+        })
+    };
+    let bookends = e.call("assistant.search", earlier(151)).unwrap();
+    assert_eq!(bookends.as_array().unwrap().len(), 2);
+    assert_eq!(bookends[0]["chapter"], ordered[0]["id"]);
+    assert_eq!(bookends[1]["chapter"], ordered[150]["id"]);
+    assert!(!bookends.to_string().contains("短笺"));
+    assert_eq!(e.call("assistant.search", earlier(0)).unwrap(), json!([]));
+    assert_eq!(
+        e.call("assistant.search", earlier(1)).unwrap(),
+        json!([assistant[0]])
+    );
+    for (key, value) in [
+        ("bookendsBefore", json!("unknown")),
+        ("revision", json!(1)),
+        ("includeNotes", json!(true)),
+    ] {
+        let mut bad = earlier(1);
+        bad[key] = value;
+        assert!(e.call("assistant.search", bad).is_err(), "{key}");
+    }
+    for include in [false, true] {
+        let private = e
+            .call(
+                "assistant.search",
+                json!({"id":id,"revision":2,"query":"只供自用","includeNotes":include}),
+            )
+            .unwrap();
+        assert_eq!(
+            private.as_array().unwrap().len(),
+            if include { 12 } else { 0 }
+        );
+        if include {
+            assert_eq!(private[0]["line"], 2);
+            assert!(private[0]["text"].as_str().unwrap().contains("（思路）"));
+        }
+    }
+}
+
+#[test]
+fn sparse_search_keeps_title_hits_and_skips_private_only_candidates() {
+    let mut e = Engine::memory(false).unwrap();
+    let long = "舟🚣".repeat(80);
+    let prefix = "远山🌙".repeat(180);
+    let mut chapters = vec![json!({"title":"江","body":"风声"}); 156];
+    for chapter in &mut chapters[60..152] {
+        chapter["body"] = json!("风声。 ／／ NightBoat 的伏笔");
+    }
+    chapters[152]["title"] = json!("NightBoat 靠岸");
+    chapters[153]["body"] = json!(format!("{prefix}{long}"));
+    chapters[154]["body"] = json!(format!("渡口。\n{prefix}NightBoat 回来了！ // 结局"));
+    chapters[155]["body"] = json!("入夜。");
+    let project = e
+        .call(
+            "book.create",
+            json!({
+                "origin":"imported","recording":false,
+                "details":{"title":"小舟","genre":"悬疑","cover":"jade","goal":0,"synopsis":""},
+                "chapters":chapters
+            }),
+        )
+        .unwrap();
+    let id = &project["doc"]["id"];
+    let chapters = &project["doc"]["chapters"];
+    let by_title = e
+        .call("library.search", json!({"id":id,"query":"靠岸"}))
+        .unwrap();
+    assert_eq!(by_title.as_array().unwrap().len(), 1);
+    assert_eq!(by_title[0]["chapter"], chapters[152]["id"]);
+    let long_hit = e
+        .call("library.search", json!({"id":id,"query":long}))
+        .unwrap();
+    assert!(long_hit[0]["excerpt"].as_str().unwrap().ends_with(&long));
+    let public = e
+        .call(
+            "assistant.search",
+            json!({"id":id,"revision":1,"query":"niGHtBOat","includeNotes":false}),
+        )
+        .unwrap();
+    assert_eq!(public.as_array().unwrap().len(), 1);
+    assert_eq!(public[0]["chapter"], chapters[154]["id"]);
+    assert_eq!(public[0]["line"], 2);
+    assert!(
+        public[0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("NightBoat 回来了！")
+    );
+    assert!(!public.to_string().contains("结局"));
+    for end in [154, 155, 159] {
+        let early = e
+            .call(
+                "assistant.search",
+                json!({"id":id,"revision":1,"query":"niGHtBOat","includeNotes":false,
+                "bookendsBefore":chapters[end]["id"]}),
+            )
+            .unwrap();
+        if end == 154 {
+            assert_eq!(early, json!([]));
+        } else {
+            assert_eq!(early, public);
+        }
+    }
+    let notes = e.call("manuscript.notes", json!({"id":id})).unwrap();
+    assert_eq!(notes["notes"].as_array().unwrap().len(), 93);
+    assert_eq!(notes["notes"][0]["chapter"], chapters[60]["id"]);
+    assert_eq!(notes["notes"][92]["chapter"], chapters[154]["id"]);
+    assert_eq!(notes["titles"].as_object().unwrap().len(), 93);
+}

@@ -24,7 +24,7 @@ import {
 } from "lucide-react";
 import { type Props, useStudio } from "../host/studio";
 import type { Details } from "../host/protocol";
-import { explain } from "../host/bridge";
+import { explain, touchInput } from "../host/bridge";
 import { parseBackup, splitChapters } from "../host/text";
 
 export function IconButton({
@@ -130,20 +130,25 @@ export function Menu({
   const id = useId();
   useLayoutEffect(() => {
     if (!open || !button.current || !menu.current) return;
-    const b = button.current.getBoundingClientRect(),
+    const anchor = button.current,
       m = menu.current;
-    const w = m.offsetWidth,
-      h = m.offsetHeight;
-    m.style.left =
-      Math.min(
-        window.innerWidth - w - 10,
-        Math.max(10, align === "right" ? b.right - w : b.left),
-      ) + "px";
-    m.style.top =
-      Math.max(
-        8,
-        b.bottom + 6 + h <= window.innerHeight ? b.bottom + 6 : b.top - h - 6,
-      ) + "px";
+    const position = () => {
+      const b = anchor.getBoundingClientRect();
+      const w = m.offsetWidth,
+        h = m.offsetHeight;
+      m.style.left =
+        Math.min(
+          window.innerWidth - w - 10,
+          Math.max(10, align === "right" ? b.right - w : b.left),
+        ) + "px";
+      m.style.top =
+        Math.max(
+          8,
+          b.bottom + 6 + h <= window.innerHeight ? b.bottom + 6 : b.top - h - 6,
+        ) + "px";
+    };
+    position();
+    const resize = () => (touchInput ? position() : set(false));
     const hide = (e: Event) => {
       if (
         !button.current?.contains(e.target as Node) &&
@@ -172,13 +177,13 @@ export function Menu({
     document.addEventListener("pointerdown", hide, true);
     document.addEventListener("focusin", hide, true);
     document.addEventListener("keydown", key, true);
-    window.addEventListener("resize", hide);
-    document.addEventListener("scroll", hide, true);
+    window.addEventListener("resize", resize);
+    if (!touchInput) document.addEventListener("scroll", hide, true);
     return () => {
       document.removeEventListener("pointerdown", hide, true);
       document.removeEventListener("focusin", hide, true);
       document.removeEventListener("keydown", key, true);
-      window.removeEventListener("resize", hide);
+      window.removeEventListener("resize", resize);
       document.removeEventListener("scroll", hide, true);
     };
   }, [open, align]);
@@ -497,7 +502,7 @@ export function SearchControl({ studio }: Props) {
     >
       <Search size={16} />
       <span>搜索作品、正文或素材</span>
-      <kbd>{studio.keyLabel("search")}</kbd>
+      {studio.keyLabel("search") && <kbd>{studio.keyLabel("search")}</kbd>}
     </button>
   );
 }

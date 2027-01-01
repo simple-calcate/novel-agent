@@ -1,8 +1,12 @@
 import { AssistantSettings } from "../plugins/assistant/Settings";
+import { assistantMethods, unavailable } from "../plugins/assistant/entry";
 import { RhythmPreferences } from "../editor/RhythmPreferences";
+import { About } from "./About";
 import { GrowthDialog } from "./Growth";
+import { TouchPreferences } from "../editor/TouchTools";
 import { ShortcutEditor } from "./ShortcutEditor";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { useState } from "react";
+import { Publication } from "../plugins/publish/entry";
 import {
   AlertTriangle,
   ArrowRight,
@@ -10,18 +14,16 @@ import {
   Check,
   ChevronRight,
   Download,
-  FileText,
   History,
+  SlidersHorizontal,
   Keyboard,
   Lightbulb,
-  LoaderCircle,
-  Search,
   Trash2,
 } from "lucide-react";
 import { type Props, useStudio } from "../host/studio";
-import { call, explain, native, android, saveText } from "../host/bridge";
-import type { Hit } from "../host/protocol";
-import { Dialog, Empty, Footer, IconButton, SwitchControl } from "./ui";
+import { call, native, android, saveText, touchInput } from "../host/bridge";
+import { SearchDialog } from "./SearchDialog";
+import { Dialog, Footer, IconButton, SwitchControl } from "./ui";
 import { BookForm, CardForm, ExportForm, TitleForm } from "./Forms";
 import { ReplayDialog } from "./Notebook";
 import "./dialogs.css";
@@ -94,32 +96,56 @@ function SettingsDialog({
   studio,
   tab = "writing",
 }: Props & {
-  tab?: "writing" | "interface" | "system" | "keys" | "assistant";
+  tab?: "writing" | "interface" | "system" | "keys" | "assistant" | "about";
 }) {
   const { prefs } = useStudio(studio);
   const [panel, choose] = useState(tab);
-  const Options = studio.views.find((v) => v.id === prefs.view)?.Options;
+  const Options = studio.currentView.Options;
   return (
     <Dialog studio={studio} title="设置" className="settings-dialog">
-      <div className="tabs">
-        {(["writing", "keys", "assistant", "interface", "system"] as const).map(
-          (v, i) => (
-            <button
-              aria-pressed={panel === v}
-              key={v}
-              onClick={() => choose(v)}
-            >
-              {["写作偏好", "快捷键", "写作助手", "界面方案", "模块与接口"][i]}
-            </button>
-          ),
-        )}
+      <div className="tabs" data-touch={touchInput || undefined}>
+        {(
+          [
+            "writing",
+            "keys",
+            "assistant",
+            "interface",
+            "system",
+            "about",
+          ] as const
+        ).map((v, i) => (
+          <button
+            aria-pressed={panel === v}
+            data-section={v}
+            key={v}
+            onClick={(e) => {
+              choose(v);
+              e.currentTarget.closest("dialog")?.scrollTo(0, 0);
+            }}
+          >
+            {
+              (touchInput
+                ? ["写作", "触控", "助手", "界面", "模块", "关于"]
+                : [
+                    "写作偏好",
+                    "快捷键",
+                    "写作助手",
+                    "界面方案",
+                    "模块与接口",
+                    "关于",
+                  ])[i]
+            }
+          </button>
+        ))}
       </div>
       <div className="dialog-body">
-        {panel === "writing" ? (
+        {panel === "about" ? (
+          <About studio={studio} />
+        ) : panel === "writing" ? (
           <>
             <div className="setting-row">
               <div>
-                <strong>回车换段</strong>
+                <strong>{touchInput ? "换段后写什么" : "回车换段"}</strong>
                 <p className="tip">
                   {prefs.paragraphMode === "think"
                     ? "正文、思路写完都接着写思路。" +
@@ -247,26 +273,37 @@ function SettingsDialog({
                 }
               />
             </div>
-            <div className="setting-row">
-              <div>
-                <strong>行文提示</strong>
-                <p className="tip">在底栏提示注释和引用，用过后自动收起。</p>
+            {!touchInput && (
+              <div className="setting-row">
+                <div>
+                  <strong>行文提示</strong>
+                  <p className="tip">在底栏提示注释和引用，用过后自动收起。</p>
+                </div>
+                <SwitchControl
+                  label="行文提示"
+                  on={prefs.writingHint}
+                  onChange={() =>
+                    studio.preferences({ writingHint: !prefs.writingHint })
+                  }
+                />
               </div>
-              <SwitchControl
-                label="行文提示"
-                on={prefs.writingHint}
-                onChange={() =>
-                  studio.preferences({ writingHint: !prefs.writingHint })
-                }
-              />
-            </div>
+            )}
             <p className="settings-sample">
               江南的春天来得很慢。第一阵暖风掠过桥头时，渡口的柳树才刚刚醒来。
             </p>
             <div className="setting-row">
               <button className="link" onClick={() => choose("keys")}>
-                <Keyboard size={16} />
-                快捷键
+                {touchInput ? (
+                  <>
+                    <SlidersHorizontal size={16} />
+                    自定义底栏
+                  </>
+                ) : (
+                  <>
+                    <Keyboard size={16} />
+                    快捷键
+                  </>
+                )}
               </button>
               {!studio.get().project && (
                 <button
@@ -292,9 +329,17 @@ function SettingsDialog({
             </div>
           </>
         ) : panel === "assistant" ? (
-          <AssistantSettings studio={studio} />
+          studio.supports(...assistantMethods) ? (
+            <AssistantSettings studio={studio} />
+          ) : (
+            <p className="tip">{unavailable}</p>
+          )
         ) : panel === "keys" ? (
-          <ShortcutEditor studio={studio} />
+          touchInput ? (
+            <TouchPreferences studio={studio} />
+          ) : (
+            <ShortcutEditor studio={studio} />
+          )
         ) : panel === "interface" ? (
           <>
             <p className="tip">
@@ -336,119 +381,6 @@ function SettingsDialog({
     </Dialog>
   );
 }
-function SearchDialog({ studio }: Props) {
-  const [text, set] = useState("");
-  const [results, show] = useState<Hit[]>([]);
-  const [busy, wait] = useState(false);
-  const [index, move] = useState(0);
-  const query = text.trim();
-  useEffect(() => {
-    if (!query) {
-      show(studio.recentHits());
-      move(0);
-      wait(false);
-      return;
-    }
-    wait(true);
-    let alive = true;
-    const timer = setTimeout(() => {
-      studio
-        .flush()
-        .then(() => call("library.search", { query }))
-        .then((matches) => {
-          if (alive) {
-            show(matches);
-            move(0);
-          }
-        })
-        .catch((e) => studio.toast(explain(e), true))
-        .finally(() => {
-          if (alive) wait(false);
-        });
-    }, 140);
-    return () => {
-      alive = false;
-      clearTimeout(timer);
-    };
-  }, [query, studio]);
-  const open = (hit: Hit) =>
-    void studio.open(
-      hit.id,
-      hit.chapter,
-      hit.card,
-      hit.card ? undefined : query,
-    );
-  useEffect(() => {
-    document
-      .querySelector(".hit.selected")
-      ?.scrollIntoView({ block: "nearest" });
-  }, [index]);
-  return (
-    <Dialog studio={studio} title="搜索书房" className="search-dialog">
-      <div className="dialog-body">
-        <div className="search-input">
-          <Search size={18} />
-          <input
-            data-first
-            value={text}
-            maxLength={160}
-            onChange={(e) => set(e.target.value)}
-            placeholder="搜索作品、章节、正文或素材…"
-            aria-label="搜索书房"
-            onKeyDown={(e) => {
-              if (e.nativeEvent.isComposing || busy || !results.length) return;
-              if (e.key === "Enter" && results[index]) open(results[index]);
-              if (e.key === "ArrowDown") {
-                e.preventDefault();
-                move((index + 1) % results.length);
-              }
-              if (e.key === "ArrowUp") {
-                e.preventDefault();
-                move((results.length + index - 1) % results.length);
-              }
-            }}
-          />
-          {busy && <LoaderCircle size={17} className="spin" />}
-        </div>
-        <div className="search-hits">
-          {!query && results.length > 0 && (
-            <div className="menu-label">最近读写　↑ ↓ 选择，回车打开</div>
-          )}
-          {!query && !results.length ? (
-            <p className="tip">输入关键词查找。按 ↑ ↓ 选择，回车打开。</p>
-          ) : !busy && !results.length ? (
-            <Empty
-              icon={Search}
-              title="没有找到相关内容"
-              info="试试更短的关键词。"
-            />
-          ) : (
-            results.map((hit, i) => (
-              <button
-                className={"hit" + (i === index ? " selected" : "")}
-                key={i}
-                onClick={() => open(hit)}
-              >
-                {hit.card ? (
-                  <Lightbulb size={17} />
-                ) : hit.chapter ? (
-                  <FileText size={17} />
-                ) : (
-                  <BookOpen size={17} />
-                )}
-                <span>
-                  <strong>{hit.title}</strong>
-                  <small>{hit.excerpt}</small>
-                </span>
-                <ChevronRight size={15} />
-              </button>
-            ))
-          )}
-        </div>
-      </div>
-    </Dialog>
-  );
-}
 function Guide({ studio }: Props) {
   const [i, set] = useState(0);
   const steps = [
@@ -459,7 +391,9 @@ function Guide({ studio }: Props) {
     ],
     [
       "把想法写在故事旁",
-      "默认回车接着写思路。试试在思路里写「@沈砚：不识水性」，以后输入 @ 就能查人物。点底栏可随时切回正文。",
+      touchInput
+        ? "换段后接着写思路。选中人名，点底栏的「写作工具 → 引用人物」，在原段下补设定。轻点「续正文」回到故事。"
+        : "默认回车接着写思路。试试在思路里写「@沈砚：不识水性」，以后输入 @ 就能查人物。点底栏可随时切回正文。",
       Lightbulb,
     ],
     [
@@ -627,7 +561,6 @@ function Recovery({ studio }: Props) {
     </Dialog>
   );
 }
-const Publication = lazy(() => import("../plugins/publish/Publication"));
 export function Dialogs({ studio }: Props) {
   const { modal } = useStudio(studio);
   if (!modal) return null;
@@ -676,18 +609,24 @@ export function Dialogs({ studio }: Props) {
     case "publish":
       return (
         <Dialog studio={studio} title="准备发布" className="publish-dialog">
-          <Suspense fallback={<div className="dialog-body">正在读取…</div>}>
-            <Publication studio={studio} fromEditor />
-          </Suspense>
+          <Publication studio={studio} fromEditor />
         </Dialog>
       );
     case "growth":
       return <GrowthDialog studio={studio} />;
     case "help":
       return (
-        <Dialog studio={studio} title="键盘快捷键" className="settings-dialog">
+        <Dialog
+          studio={studio}
+          title={touchInput ? "自定义底栏" : "键盘快捷键"}
+          className="settings-dialog"
+        >
           <div className="dialog-body">
-            <ShortcutEditor studio={studio} />
+            {touchInput ? (
+              <TouchPreferences studio={studio} />
+            ) : (
+              <ShortcutEditor studio={studio} />
+            )}
           </div>
         </Dialog>
       );

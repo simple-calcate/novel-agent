@@ -1,8 +1,17 @@
 import { newId } from "../../../host/queue";
 import { explain } from "../../../host/bridge";
 import type { Studio } from "../../../host/studio";
-import { type Model, type Message, chat } from "../connection";
-import { limit, type Access, type Place } from "../context";
+import { type Model, chat, workerModel } from "../connection";
+import { fitReview } from "../follow/budget";
+import type { Context } from "../follow/review";
+import type { Access, Place } from "../context";
+import { handoff, historyQuestion, historyLimit } from "./history";
+import { prepare, type BudgetStats } from "../topics/budget";
+import type { TopicBook, TopicBinding, Branch } from "../topics/book";
+import { remember, type TopicHistory } from "../topics/memory";
+import { schedule, workLabel } from "../topics/work";
+import type { TopicExchange } from "../../../host/protocol";
+import { normal } from "../follow/intent";
 import type { Profile } from "../portrait/profile";
 import {
   categories,
@@ -48,14 +57,17 @@ export type Handback = {
   error?: string;
 };
 type Group = Task & {
-  history: Message[];
-  branch?: Message[];
+  history: TopicHistory;
+  topic: TopicBinding;
+  amendments: string[];
+  shortened?: boolean;
   planning?: { count: number; guides: string[] };
   jobs: Job[];
   series: boolean;
   drafts: Suggestion[];
   notice?: string;
   revoked?: boolean;
+  preparing?: symbol;
 };
 type Job = {
   group: Group;
@@ -95,41 +107,42 @@ function report(j: Job) {
     .filter(Boolean)
     .join("\n\n");
 }
-function transcript(g: Group): Message[] {
-  const main = primary(g);
-  if (g.revoked || open(g) || main?.state.phase !== "done") return [];
-  const amendments = g.jobs.flatMap((j) =>
-    j.state.guides.map((text) => j.state.name + "的补充要求：" + text),
-  );
-  return [
-    {
-      role: "user",
-      content: limit([g.question, ...amendments].join("\n"), 9000),
+// A targeted follow-up inherits only the history visible before this job
+// and its own result. Never copy sibling work or a later unrelated turn.
+function branchOf(parent: Job): Branch {
+  const { history, topic } = parent.group;
+  const prior: TopicExchange = {
+    id: parent.group.id,
+    ordinal: topic.ordinal,
+    state: "answered",
+    question: historyQuestion(
+      parent.group.question,
+      parent.state.guides,
+      parent.state.goal,
+    ),
+    answer: report(parent),
+  };
+  return {
+    id: topic.id,
+    history: {
+      turns: [...history.turns, prior].slice(-historyLimit),
+      memories: remember(history.memories, prior),
+      pending: history.pending.slice(),
+      total: history.total + 1,
     },
-    {
-      role: "assistant",
-      content: limit(
-        [
-          report(main),
-          ...g.jobs
-            .filter((j) => j !== main && j.kind === "worker")
-            .map(report),
-        ].join("\n\n"),
-        18000,
-      ),
-    },
-  ];
+  };
 }
-// Model calls are stateless. Only a successful, public handback enters the
-// main conversation. A sibling never sees private tool results or draft edits.
+
 export class Coordinator {
   private groups: Group[] = [];
+  private starting = new Set<string>();
   private queue: Job[] = [];
   private workers = 0;
   private lead = 0;
   constructor(
     private studio: Studio,
     private model: Model,
+    readonly topics: TopicBook,
     private publish: (id: string, result: Handback) => void,
   ) {}
   retain(recent: ReadonlySet<string>) {
@@ -157,11 +170,16 @@ export class Coordinator {
     const team = g.jobs.length > 1;
     return {
       work: {
+        topic: g.topic,
         kind: team ? "team" : main?.kind === "talk" ? "talk" : "single",
         jobs,
         active: open(g),
         series: g.series,
-        notice: g.notice,
+        notice: g.shortened
+          ? [g.notice, "较早的问答已按预算整理。展开过程可查看本次用量。"]
+              .filter(Boolean)
+              .join(" ")
+          : g.notice,
         revoked: g.revoked,
         planning: g.planning,
         count: jobs.reduce((n, j) => n + j.count, g.planning?.count ?? 0),
@@ -207,7 +225,7 @@ export class Coordinator {
     if (priority) this.queue.unshift(job);
     else this.queue.push(job);
   }
-  private assign(g: Group, plan: Plan) {
+  private assign(g: Group, plan: Plan, merge = false) {
     g.series = plan.series;
     plan.tasks.forEach((task, i) => {
       const job = this.make(g, "worker", task);
@@ -215,7 +233,7 @@ export class Coordinator {
       if (same.length > 1) job.state.name += " " + (same.indexOf(task) + 1);
       if (!g.series || !i) this.enqueue(job);
     });
-    if (plan.tasks.length > 1) this.make(g, "merge");
+    if (plan.tasks.length > 1 || merge) this.make(g, "merge");
   }
   private find(id: string) {
     for (const g of this.groups) {
@@ -227,6 +245,28 @@ export class Coordinator {
   status() {
     const groups = this.groups.filter(open);
     if (!groups.length) {
+      const desk = this.topics.get();
+      const current = desk.topics.find((t) => t.id === desk.active);
+      if (current?.tasks?.length)
+        return (
+          "「" +
+          current.title +
+          "」还有未完成的工作。\n" +
+          current.tasks
+            .map(
+              (t) =>
+                "第" +
+                t.ordinal +
+                "轮 · " +
+                workLabel(t) +
+                " · " +
+                (t.state === "waiting" ? "等你决定" : "已暂停"),
+            )
+            .join("\n") +
+          "\n可在本书话题中接回，也可以说「继续第" +
+          current.tasks[0].ordinal +
+          "轮的任务」。"
+        );
       const recent = this.groups.filter((g) => !g.revoked).at(-1);
       if (!recent) return "现在没有正在处理的任务。";
       const last = recent.jobs.at(-1)!;
@@ -259,32 +299,26 @@ export class Coordinator {
       )
       .join("\n\n");
   }
-  start(task: Task, follow?: string) {
+  topicOf(id: string) {
+    return this.groups.find((g) => g.id === id)?.topic.id;
+  }
+  hasWork(id: string) {
+    return this.groups.some((g) => g.topic.id === id && open(g));
+  }
+  detach(id: string) {
+    if (this.hasWork(id)) throw Error("请先停止这个话题正在进行的工作。");
+    this.groups = this.groups.filter((g) => {
+      if (g.topic.id !== id) return true;
+      g.revoked = true;
+      this.publish(g.id, this.snapshot(g));
+      return false;
+    });
+  }
+  async start(task: Task, follow?: string) {
     let route = planFor(task.question, task.mode);
     const parent = follow ? this.find(follow) : undefined;
     if (follow && (!parent || parent.state.phase !== "done"))
       throw Error("这次讨论已结束，请重新提问。");
-    const history = parent
-      ? [
-          ...(parent.group.branch ?? []).slice(-6),
-          {
-            role: "user" as const,
-            content: limit(
-              [
-                parent.group.question,
-                parent.state.goal,
-                ...parent.state.guides,
-              ].join("\n"),
-              9000,
-            ),
-          },
-          { role: "assistant" as const, content: limit(report(parent), 18000) },
-        ]
-      : this.groups
-          .filter((g) => !g.revoked && !open(g))
-          .slice(-8)
-          .flatMap(transcript)
-          .slice(-8);
     if (parent)
       route = parent.state.role
         ? {
@@ -293,19 +327,135 @@ export class Coordinator {
           }
         : "talk";
     this.checkCapacity(route === "talk");
-    const g: Group = {
-      ...task,
-      history,
-      branch: parent ? history : undefined,
-      series: false,
-      jobs: [],
-      drafts: [],
-    };
-    this.groups.push(g);
-    if (route === "plan" || route === "talk") this.enqueue(this.make(g, route));
-    else this.assign(g, route);
-    this.notify(g);
-    this.drain();
+    const key = normal(task.question);
+    if (
+      this.starting.has(key) ||
+      this.groups.some((g) => open(g) && normal(g.question) === key)
+    )
+      throw Error("这个问题正在处理，可在原任务上补充。");
+    this.starting.add(key);
+    try {
+      const { topic, history, resume } = await this.topics.begin(
+        task.id,
+        task.question,
+        new Set(this.groups.filter(open).map((g) => g.id)),
+        schedule(route),
+        task.mode === "auto",
+        parent ? branchOf(parent) : undefined,
+        task.access.followups,
+      );
+      const g: Group = {
+        ...task,
+        topic,
+        history,
+        amendments: [],
+        series: false,
+        jobs: [],
+        drafts: [],
+      };
+      this.groups.push(g);
+      if (resume) {
+        const previous = this.groups.find((r) => r.id === resume.id);
+        if (previous) {
+          previous.revoked = true;
+          this.publish(previous.id, this.snapshot(previous));
+        }
+        if (resume.mode === "work")
+          this.assign(
+            g,
+            { tasks: resume.jobs, series: resume.series },
+            resume.merge,
+          );
+        else this.enqueue(this.make(g, resume.mode));
+      } else if (route === "plan" || route === "talk")
+        this.enqueue(this.make(g, route));
+      else this.assign(g, route);
+      this.notify(g);
+      this.drain();
+    } finally {
+      this.starting.delete(key);
+    }
+  }
+  private async checkpoint(g: Group, focus = false) {
+    if (g.revoked) return;
+    const main = primary(g);
+    const waiting = g.jobs.filter((j) => j.state.phase === "asking");
+    const state =
+      main?.state.phase === "done"
+        ? "answered"
+        : waiting.length
+          ? "waiting"
+          : open(g)
+            ? "running"
+            : "paused";
+    const question = [g.question, ...g.amendments].join("\n");
+    const answer = [
+      ...(state === "answered" && main ? [report(main)] : []),
+      ...g.jobs
+        .filter(
+          (j) => j !== main && j.kind === "worker" && j.state.phase === "done",
+        )
+        .map((j) => j.state.name + "已交回\n" + report(j)),
+      ...waiting.map((j) => j.state.name + "等你决定　" + j.state.ask?.text),
+      ...g.jobs
+        .filter(
+          (j) =>
+            j.kind === "worker" &&
+            j.state.phase !== "done" &&
+            j.state.phase !== "asking",
+        )
+        .map(
+          (j) => j.state.name + "尚未交回　" + compactTitle(j.state.goal, 160),
+        ),
+    ]
+      .filter(Boolean)
+      .join("\n\n");
+    try {
+      const remaining = g.jobs
+        .filter((j) => j.kind === "worker" && j.state.phase !== "done")
+        .map((j) => ({ role: j.state.role!, goal: j.state.goal }));
+      const plan = schedule(
+        remaining.length
+          ? { series: g.series, tasks: remaining }
+          : main?.kind === "talk" || main?.kind === "plan"
+            ? main.kind
+            : "merge",
+        g.jobs.some((j) => j.kind === "merge"),
+        waiting.flatMap((j) => j.state.ask?.choices ?? []),
+      );
+      await this.topics.save(
+        { topic: g.topic, turn: g.id },
+        state,
+        question,
+        answer,
+        plan,
+        focus,
+      );
+      return true;
+    } catch (error) {
+      g.notice = "话题未能保存。" + explain(error);
+      if (!g.revoked) this.notify(g);
+      return false;
+    }
+  }
+  // Do not make another model request for a task another window has
+  // already continued, finished, or erased. Keep the writer's amendment.
+  private persistBeforeResume(g: Group) {
+    const ticket = (g.preparing = Symbol());
+    void this.checkpoint(g, true).then((ok) => {
+      if (g.revoked || g.preparing !== ticket) return;
+      g.preparing = undefined;
+      if (!ok) {
+        for (const j of g.jobs)
+          if (isLive(j.state.phase)) {
+            this.halt(j);
+            j.state.phase = "stopped";
+            j.state.error = "分工状态已变化，未发出新请求。";
+          }
+        this.notify(g);
+      }
+      this.drain();
+    });
   }
   private halt(job: Job) {
     this.queue = this.queue.filter((j) => j !== job);
@@ -329,6 +479,7 @@ export class Coordinator {
         stopped = true;
       }
       this.notify(g);
+      void this.checkpoint(g);
     }
     this.drain();
     return stopped;
@@ -336,6 +487,7 @@ export class Coordinator {
   // Revoking a grant invalidates its queued work as well as live HTTP
   // calls. A stale desktop event must not resurrect an old grant.
   reset(keep = false) {
+    this.topics.cancel();
     for (const g of this.groups) {
       for (const j of g.jobs) {
         this.halt(j);
@@ -359,7 +511,7 @@ export class Coordinator {
       j.state.error = undefined;
     } else this.resume(j);
     this.notify(j.group);
-    this.drain();
+    this.persistBeforeResume(j.group);
     return true;
   }
   private resume(j: Job) {
@@ -397,9 +549,28 @@ export class Coordinator {
       return false;
     if (targets.some((j) => j.state.guides.length >= guidesMax))
       throw Error("这项任务已补充十二次，请另起一项。");
+    const key = normal(text);
+    if (
+      key &&
+      targets.some(
+        (j) =>
+          j.state.phase !== "asking" &&
+          (normal(j.group.question) === key ||
+            normal(j.state.guides.at(-1) ?? "") === key),
+      )
+    )
+      throw Error("这个问题正在处理，可在原任务上补充。");
+    // Keep author order across parallel workers. A team-wide change counts
+    // once. A planner folds its guides into the question when it finishes.
+    if (targets[0].kind !== "plan")
+      targets[0].group.amendments.push(
+        targets.map((j) => j.state.name).join("、") +
+          "的补充要求：" +
+          text.trim(),
+      );
     for (const j of targets.toReversed()) this.revise(j, text.trim());
     this.notify(targets[0].group);
-    this.drain();
+    this.persistBeforeResume(targets[0].group);
     return true;
   }
   private revise(j: Job, text: string) {
@@ -425,16 +596,13 @@ export class Coordinator {
       !this.queue.some((j) => j.kind === "worker")
     );
   }
-  async review(messages: Message[], signal: AbortSignal) {
+  async review(context: Context, head: number, signal: AbortSignal) {
     if (!this.canReview) throw Error("子对话都在忙，稍后再检查。");
     this.workers++;
     try {
-      const result = await chat(
-        { ...this.model, model: this.model.worker || this.model.model },
-        messages,
-        [],
-        signal,
-      );
+      const model = workerModel(this.model);
+      const outgoing = await fitReview(model, context, head, signal);
+      const result = await chat(model, outgoing.messages, [], signal);
       return result.content ?? "";
     } finally {
       this.workers--;
@@ -444,8 +612,10 @@ export class Coordinator {
   private drain() {
     const cap = this.model.sequential ? 1 : 2;
     while (this.queue.length) {
-      const index = this.queue.findIndex((j) =>
-        j.kind === "worker" ? this.workers < cap : !this.lead,
+      const index = this.queue.findIndex(
+        (j) =>
+          !j.group.preparing &&
+          (j.kind === "worker" ? this.workers < cap : !this.lead),
       );
       if (index < 0) break;
       const job = this.queue.splice(index, 1)[0];
@@ -487,6 +657,19 @@ export class Coordinator {
         changed();
       }
     };
+    const onRequest = (stats: BudgetStats) => {
+      if (!valid()) return;
+      if (stats.omitted) g.shortened = true;
+      s.context = {
+        ...stats,
+        excerpt:
+          j.kind === "worker" || j.kind === "talk"
+            ? Array.from(g.context).length
+            : 0,
+        selection: g.access.context === "selection",
+      };
+      count();
+    };
     const progress = (text: string) => {
       if (!valid()) return;
       // Never stream a protocol envelope or half a tool call to the author.
@@ -501,15 +684,19 @@ export class Coordinator {
       ? "\n\n作者的补充要求\n" + s.guides.join("\n")
       : "";
     const question = g.question + guides;
+    const history = { ...g.history, query: question };
     try {
       if (j.kind === "plan") {
-        count();
-        const response = await chat(
+        const planMessages = planner(g.profile, question);
+        const outgoing = await prepare(
           this.model,
-          planner(g.profile, question, g.history),
+          planMessages,
           [],
           signal,
+          history,
         );
+        onRequest(outgoing.stats);
+        const response = await chat(this.model, outgoing.messages, [], signal);
         if (!valid()) return;
         const plan = decodePlan(response.content ?? "");
         if (!plan) g.notice = "没有收到可用的分工，已按一项任务处理。";
@@ -534,10 +721,17 @@ export class Coordinator {
             goal: [o.state.goal, ...o.state.guides].join("\n"),
             answer: report(o),
           }));
-        count();
-        const response = await chat(
+        const merged = await prepare(
           this.model,
           mergePrompt(g.profile, question, outputs),
+          [],
+          signal,
+          history,
+        );
+        onRequest(merged.stats);
+        const response = await chat(
+          this.model,
+          merged.messages,
           [],
           signal,
           progress,
@@ -550,19 +744,19 @@ export class Coordinator {
         const previous = g.series
           ? g.jobs
               .slice(0, g.jobs.indexOf(j))
-              .map((o) => o.state.name + "\n" + limit(report(o), 5000))
+              .map((o) => o.state.name + "\n" + handoff(report(o), 5000))
               .join("\n\n")
           : "";
         const briefing = direct
           ? this.groups
-              .filter((r) => r !== g && open(r))
+              .filter((r) => r !== g && r.topic.id === g.topic.id && open(r))
               .map((r) => ({
                 task: compactTitle(r.question, 120),
                 jobs: r.jobs.map((o) => ({
                   name: o.state.name,
                   state: stateLabel[o.state.phase],
                   step: o.state.uses.at(-1),
-                  result: limit(o.state.answer ?? "", 1000),
+                  result: handoff(o.state.answer ?? "", 1000),
                 })),
               }))
           : [];
@@ -578,7 +772,7 @@ export class Coordinator {
           profile: g.profile,
           model: direct
             ? { ...this.model, tools: false }
-            : { ...this.model, model: this.model.worker || this.model.model },
+            : workerModel(this.model),
           intent: direct
             ? "主对话讨论"
             : g.intent === "讨论写作"
@@ -591,14 +785,14 @@ export class Coordinator {
             (briefing.length
               ? "\n\n当前进度，仅供参考\n" + JSON.stringify(briefing)
               : ""),
-          history: g.history,
+          history,
           place: g.place,
           access: g.access,
           context: g.context,
           instruction,
           memory: j.memory,
           signal,
-          onRequest: count,
+          onRequest,
           onProgress: progress,
           onDraft: (item) => {
             if (valid())
@@ -632,7 +826,6 @@ export class Coordinator {
       this.advance(j);
       if (!open(g)) {
         g.context = "";
-        g.history = [];
       }
     } catch (error) {
       if (!valid()) return;
@@ -641,8 +834,11 @@ export class Coordinator {
     } finally {
       if (valid()) {
         s.partial = undefined;
-        j.controller = undefined;
-        this.notify(g);
+        await this.checkpoint(g);
+        if (valid()) {
+          j.controller = undefined;
+          this.notify(g);
+        }
       }
     }
   }

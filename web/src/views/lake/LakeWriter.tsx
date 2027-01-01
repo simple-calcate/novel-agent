@@ -12,10 +12,6 @@ import { Sign } from "./Ink";
 
 function MarginTools({ studio }: Props) {
   const { prefs, panel } = useStudio(studio);
-  const catalog = () =>
-    matchMedia("(max-width: 830px)").matches
-      ? studio.togglePanel("chapters")
-      : studio.preferences({ sidebar: !prefs.sidebar });
   return (
     <nav className="lake-margin" aria-label="写作工具">
       <button
@@ -26,7 +22,7 @@ function MarginTools({ studio }: Props) {
           (prefs.sidebar && matchMedia("(min-width:831px)").matches)
         }
         title={studio.commandTitle("切换目录", "catalog")}
-        onClick={catalog}
+        onClick={studio.toggleCatalog}
       >
         <BookOpen size={19} />
         <span>目录</span>
@@ -78,7 +74,7 @@ export function LakeWriter({ studio }: Props) {
         <ReadingHeader studio={studio} />
       ) : (
         !focus && (
-          <header className="writer-top">
+          <header className="writer-top" data-writing="toolbar">
             <button
               className="to-library"
               title="返回书房"

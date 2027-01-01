@@ -1,9 +1,4 @@
-use crate::{
-    Result,
-    model::*,
-    reducer::{check, short},
-    store,
-};
+use crate::{Result, model::*, reducer::short, store};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 
 pub fn all_cards(db: &Connection) -> Result<Vec<CardEntry>> {
@@ -13,12 +8,14 @@ pub fn all_cards(db: &Connection) -> Result<Vec<CardEntry>> {
         .filter(|b| !b.trashed && b.cards > 0)
     {
         let doc = store::open(db, &book.id)?.doc;
+        let titles: std::collections::HashMap<_, _> =
+            doc.chapters.iter().map(|c| (&c.id, &c.title)).collect();
         for card in doc.cards {
-            let chapter_title = doc
-                .chapters
-                .iter()
-                .find(|c| Some(&c.id) == card.chapter.as_ref())
-                .map(|c| c.title.clone());
+            let chapter_title = card
+                .chapter
+                .as_ref()
+                .and_then(|id| titles.get(id).copied())
+                .cloned();
             result.push(CardEntry {
                 project: book.id.clone(),
                 book_title: book.details.title.clone(),
@@ -28,73 +25,6 @@ pub fn all_cards(db: &Connection) -> Result<Vec<CardEntry>> {
         }
     }
     result.sort_by_key(|c| std::cmp::Reverse(c.card.updated_at));
-    Ok(result)
-}
-
-pub fn search(db: &Connection, query: Search) -> Result<Vec<Hit>> {
-    let q = query.query.trim().to_ascii_lowercase();
-    check(short(&q, 160), "请输入 1 至 160 字的搜索词。")?;
-    let mut result = Vec::new();
-    let mut s = db.prepare_cached(
-        "SELECT chapter,substr(body,max(1,instr(lower(body),?2)-16),75)
-        FROM bodies WHERE project=?1 AND instr(lower(body),?2)>0 LIMIT 60",
-    )?;
-    for book in store::list(db)?
-        .into_iter()
-        .filter(|b| !b.trashed && query.id.as_ref().is_none_or(|id| *id == b.id))
-    {
-        let doc = store::open(db, &book.id)?.doc;
-        if doc.details.title.to_ascii_lowercase().contains(&q)
-            || doc.details.synopsis.to_ascii_lowercase().contains(&q)
-        {
-            result.push(Hit {
-                id: book.id.clone(),
-                chapter: None,
-                card: None,
-                title: book.details.title.clone(),
-                excerpt: doc.details.synopsis.chars().take(80).collect(),
-            });
-        }
-        for card in &doc.cards {
-            if card.title.to_ascii_lowercase().contains(&q)
-                || card.content.to_ascii_lowercase().contains(&q)
-            {
-                result.push(Hit {
-                    id: book.id.clone(),
-                    chapter: card.chapter.clone(),
-                    card: Some(card.id.clone()),
-                    title: format!("{} · {}", doc.details.title, card.title),
-                    excerpt: card.content.chars().take(80).collect(),
-                });
-                if result.len() >= 60 {
-                    break;
-                }
-            }
-        }
-        let rows = s
-            .query_map(params![book.id, q], |r| {
-                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
-            })?
-            .collect::<rusqlite::Result<std::collections::BTreeMap<_, _>>>()?;
-        for ch in &doc.chapters {
-            if ch.title.to_ascii_lowercase().contains(&q) || rows.contains_key(&ch.id) {
-                result.push(Hit {
-                    id: book.id.clone(),
-                    chapter: Some(ch.id.clone()),
-                    card: None,
-                    title: format!("{} · {}", doc.details.title, ch.title),
-                    excerpt: rows.get(&ch.id).cloned().unwrap_or_default(),
-                });
-            }
-            if result.len() >= 60 {
-                break;
-            }
-        }
-        if result.len() >= 60 {
-            break;
-        }
-    }
-    result.truncate(60);
     Ok(result)
 }
 
@@ -230,46 +160,4 @@ pub fn desk(db: &Connection, req: Version) -> Result<Desk> {
         materials,
         last_action,
     })
-}
-
-/// Unlike the interactive full-text search, no hit may cross a private
-/// margin or another project's boundary. Remove private text before matching.
-pub fn passages(db: &Connection, req: AssistantSearch) -> Result<Vec<Passage>> {
-    let needle = req.query.trim().to_ascii_lowercase();
-    check(short(&needle, 100), "请提供 1 至 100 字的关键词。")?;
-    let p = store::version(db, &req.id, req.revision)?;
-    let mut result = vec![];
-    let mut stmt = db.prepare_cached(
-        "SELECT body FROM bodies WHERE project=?1 AND chapter=?2 AND instr(lower(body),?3)>0",
-    )?;
-    for chapter in p.doc.chapters {
-        let Some(raw) = stmt
-            .query_row(params![req.id, chapter.id, needle], |r| {
-                r.get::<_, String>(0)
-            })
-            .optional()?
-        else {
-            continue;
-        };
-        for (i, line) in raw.lines().enumerate() {
-            let line = match crate::notation::split(line) {
-                Some((prefix, note)) if req.include_notes => format!("{prefix}（思路）{note}"),
-                Some((prefix, _)) => prefix.to_string(),
-                None => line.to_string(),
-            };
-            if let Some(index) = line.to_ascii_lowercase().find(&needle) {
-                let start = line[..index].chars().count().saturating_sub(65);
-                result.push(Passage {
-                    chapter: chapter.id.clone(),
-                    title: chapter.title.clone(),
-                    line: i as u32 + 1,
-                    text: line.chars().skip(start).take(240).collect(),
-                });
-                if result.len() >= 12 {
-                    return Ok(result);
-                }
-            }
-        }
-    }
-    Ok(result)
 }
