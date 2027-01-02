@@ -1,6 +1,6 @@
 [package]
 name = "keel-runtime"
-version = "0.1.0"
+version = "0.2.0"
 description = "Deterministic native module assembly, staged replacement and typed schedules"
 edition = "2024"
 rust-version = "1.91"
@@ -10,6 +10,8 @@ include = ["/README.md", "/src/**/*.rs", "/examples/**/*.rs", "/tests/**/*.rs"]
 [features]
 default = []
 rpc = ["dep:serde", "dep:serde_json", "dep:schemars", "dep:sha2"]
+plugins = ["dep:serde", "dep:syn", "dep:proc-macro2"]
+native-plugins = ["plugins", "dep:tempfile"]
 
 [dependencies]
 semver = "1"
@@ -17,3 +19,10 @@ serde = { version = "1", features = ["derive", "rc"], optional = true }
 serde_json = { version = "1", optional = true }
 schemars = { version = "1", optional = true }
 sha2 = { version = "0.10", optional = true }
+syn = { version = "2", default-features = false, features = ["full", "parsing"], optional = true }
+proc-macro2 = { version = "1", default-features = false, optional = true }
+tempfile = { version = "3", optional = true }
+
+[[example]]
+name = "live_rules"
+required-features = ["plugins"]

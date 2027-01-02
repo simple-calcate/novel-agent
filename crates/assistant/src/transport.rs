@@ -79,7 +79,8 @@ fn schema(tool: AssistantTool) -> Value {
     let text = json!({"type":"string"});
     let position = json!({"type":"integer","minimum":0});
     let category = json!({"type":"string","enum":["outline","person","time","world","idea"]});
-    let (props, required) = match tool.name {
+    let input = || json!({"text":text, "a":{"type":"integer"},"b":{"type":"integer"},"c":{"type":"integer"},"d":{"type":"integer"}});
+    let (props, required) = match &tool.name {
         ListChapters => (json!({"offset":position}), json!([])),
         ReadChapter => (json!({"chapter":text,"offset":position}), json!([])),
         SearchBook => (json!({"query":text}), json!(["query"])),
@@ -92,9 +93,51 @@ fn schema(tool: AssistantTool) -> Value {
             json!(["category", "title", "content"]),
         ),
         ProposeProse => (json!({"content":text}), json!(["content"])),
+        TestPlugin => (
+            json!({"id":{"type":"string","pattern":"^[a-z][a-z0-9_]{0,31}$"},
+            "title":text,"description":text,"source":text,
+            "tests":{"type":"array","minItems":2,"maxItems":8,"items":{
+                "type":"object","additionalProperties":false,"required":["input","expect"],
+                "properties":{"input":{"type":"object","properties":input(),"additionalProperties":false},
+                    "expect":{"type":"integer"},"marks":{"type":"array","items":{"type":"integer"},"maxItems":64}}
+            }}}),
+            json!(["id", "title", "description", "source", "tests"]),
+        ),
+        LoadPlugin => (json!({"ticket":text}), json!(["ticket"])),
+        ReadPlugin => (json!({"id":text}), json!(["id"])),
+        Plugin(_) => {
+            let mut props = input();
+            props["source"] = json!({"type":"string","enum":["input","excerpt","chapter"]});
+            props["offset"] = position;
+            (props, json!([]))
+        }
     };
     json!({"type":"function","function":{"name":tool.name,"description":tool.description,
         "parameters":{"type":"object","properties":props,"additionalProperties":false,"required":required}}})
+}
+
+fn schemas(tools: &[Tool]) -> Result<Vec<Value>, Failure> {
+    if tools.len() > 17 {
+        return Err(INVALID);
+    }
+    let mut names = BTreeSet::new();
+    let mut result: Vec<_> = catalog()
+        .into_iter()
+        .filter(|t| tools.contains(&t.name))
+        .map(schema)
+        .collect();
+    for t in tools {
+        if let Tool::Plugin(name) = t {
+            if !names.insert(name) || names.len() > 8 {
+                return Err(INVALID);
+            }
+            result.push(schema(AssistantTool{
+                name:t.clone(),scope:"book",
+                description:"在本机计算，source 默认 input 取 text，excerpt 取已附节选，chapter 需正文授权。返回 value 和 marks。",
+            }));
+        }
+    }
+    Ok(result)
 }
 
 fn url(endpoint: &str) -> Result<Url, Failure> {
@@ -149,11 +192,7 @@ async fn deliver(req: Chat, progress: Option<Progress<'_>>) -> Result<Message, F
     }
     let mut payload =
         json!({"model":req.model.trim(),"messages":req.messages,"stream":progress.is_some()});
-    let tools: Vec<_> = catalog()
-        .into_iter()
-        .filter(|t| req.tools.contains(&t.name))
-        .map(schema)
-        .collect();
+    let tools = schemas(&req.tools)?;
     if !tools.is_empty() {
         payload["tools"] = Value::Array(tools)
     }
@@ -387,11 +426,33 @@ mod tests {
     fn envelope_fits_history_reserve() {
         // Keep in sync with fitHistory in agents/history.ts. A control
         // character can expand into six JSON bytes in the model name.
-        let tools: Vec<_> = catalog().into_iter().map(schema).collect();
+        let mut names: Vec<_> = catalog().into_iter().map(|t| t.name).collect();
+        names.extend((0..8).map(|i| Tool::Plugin(format!("keel_a{i:031}"))));
+        let tools = schemas(&names).unwrap();
         let payload = json!({
             "model": "\0".repeat(256), "messages": [], "stream": false, "tools": tools
         });
-        assert!(serde_json::to_vec(&payload).unwrap().len() + 504 * 1024 <= LIMIT);
+        assert!(serde_json::to_vec(&payload).unwrap().len() + 496 * 1024 <= LIMIT);
+    }
+
+    #[test]
+    fn every_dynamic_tool_must_be_declared_for_this_round() {
+        let enabled = Tool::Plugin("keel_echo".into());
+        let response = |name: &str| {
+            serde_json::to_vec(&json!({"choices":[{"message":{"role":"assistant","content":null,"tool_calls":[{"type":"function","id":"1","function":{"name":name,"arguments":"{}"}}]}}]})).unwrap()
+        };
+        assert!(decode(&response("keel_echo"), std::slice::from_ref(&enabled)).is_ok());
+        assert!(decode(&response("keel_other"), std::slice::from_ref(&enabled)).is_err());
+        for bad in [
+            "system.reload",
+            "keel_",
+            "keel_../book",
+            "keel_1test",
+            "keel_a-b",
+        ] {
+            assert!(serde_json::from_value::<Tool>(json!(bad)).is_err());
+        }
+        assert!(schemas(&[enabled.clone(), enabled]).is_err());
     }
 
     #[test]

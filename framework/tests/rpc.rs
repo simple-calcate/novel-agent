@@ -164,3 +164,59 @@ fn duplicate_reserved_and_invalid_names_and_undeclared_exports_are_rejected() {
     });
     assert_eq!(reg.compile().err().unwrap().kind, Kind::Permission);
 }
+
+#[test]
+fn snapshots_release_the_host_and_survive_plan_retirement() {
+    let mut reg = Registry::<Router<i32>>::default();
+    reg.add(
+        Manifest::new("test", "Test").asks("api.register"),
+        API,
+        |b| {
+            b.task("test.read", |count, delta: Add| {
+                let snap = *count;
+                Ok(move || Ok(snap + delta.n))
+            })?;
+            b.route("test.increment", |count, delta: Add| {
+                *count += delta.n;
+                Ok(*count)
+            })
+        },
+    );
+    let api = reg.compile().unwrap();
+    let mut count = 12;
+    assert_eq!(
+        api.native::<Add, i32>("test.read").unwrap()(&mut count, Add { n: 1 }).unwrap(),
+        13
+    );
+    let mut out = b"answer=".to_vec();
+    let task = api
+        .start(
+            &mut count,
+            "test.read",
+            Input::Bytes(br#"{"n":3}"#),
+            &mut out,
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(out, b"answer=");
+    let mut dest = Vec::new();
+    assert!(
+        api.start(
+            &mut count,
+            "test.increment",
+            Input::Value(json!({"n":4})),
+            &mut dest
+        )
+        .unwrap()
+        .is_none()
+    );
+    assert_eq!(count, 16);
+    assert_eq!(dest, b"16");
+    drop(api);
+    std::thread::spawn(move || {
+        task(&mut out).unwrap();
+        assert_eq!(out, b"answer=15")
+    })
+    .join()
+    .unwrap();
+}

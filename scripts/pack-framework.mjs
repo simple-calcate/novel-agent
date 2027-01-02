@@ -73,11 +73,11 @@ try {
       /^```rust\r?\n([\s\S]*?)^```/gm,
     ),
   ];
-  assert.equal(examples.length, 2, "请为每个 Rust 接入示例指定测试功能。");
-  for (const [index, purpose] of ["game", "rpc"].entries()) {
+  assert.equal(examples.length, 3, "请为每个 Rust 接入示例指定测试功能。");
+  for (const [index, purpose] of ["game", "rpc", "plugins"].entries()) {
     const consumer = join(work, purpose);
     mkdirSync(join(consumer, "src"), { recursive: true });
-    const features = purpose === "rpc" ? ', features = ["rpc"]' : "";
+    const features = purpose === "game" ? "" : `, features = ["${purpose}"]`;
     writeFileSync(
       join(consumer, "Cargo.toml"),
       `[package]

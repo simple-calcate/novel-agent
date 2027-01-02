@@ -1,5 +1,6 @@
 import { memo, useRef, useLayoutEffect, type RefObject } from "react";
-import { Check, LoaderCircle, ListChecks } from "lucide-react";
+import { Check, LoaderCircle, ListChecks, Puzzle } from "lucide-react";
+import { backendName, type Installed } from "./plugins/session";
 import type { Props } from "../../host/studio";
 import type { Model } from "./connection";
 import type { Target, WorkView } from "./agents/routing";
@@ -23,6 +24,7 @@ import {
 } from "./portrait/Illustration";
 
 export type Turn = LocalDesignTurn & {
+  installed?: Installed;
   designing: boolean;
   id: string;
   question: string;
@@ -40,6 +42,7 @@ export type Turn = LocalDesignTurn & {
 };
 
 type Actions = {
+  plugins: () => void;
   direct: (target: Target) => void;
   handle: (job: string, action: "stop" | "retry", answer?: string) => void;
   rememberAnswer: (text: string) => void;
@@ -150,6 +153,22 @@ export const TurnView = memo(function TurnView({
         <Proposal studio={studio} key={i} item={item} />
       ))}
       {turn.note && <p className="tailor-note">{turn.note}</p>}
+      {turn.installed && (
+        <button
+          className="follow-shortcut plugin-receipt"
+          type="button"
+          onClick={() => actions.current.plugins()}
+        >
+          <Puzzle size={15} />
+          <span>
+            已启用「{turn.installed.title}」
+            <small>
+              {turn.installed.tests} 项测试通过 ·{" "}
+              {backendName(turn.installed.backend)} · 管理插件
+            </small>
+          </span>
+        </button>
+      )}
       {turn.display && (
         <div className="display-actions">
           {canUndoDisplay && turn.display.change && (

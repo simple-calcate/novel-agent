@@ -11,7 +11,7 @@ use std::collections::BTreeSet;
 mod index;
 pub(crate) use index::{index_existing, search};
 
-fn available(db: &Connection, book: &str) -> Result<()> {
+pub(crate) fn available(db: &Connection, book: &str) -> Result<()> {
     // Avoid deserializing every card and chapter to save a single answer.
     let summary: String = db
         .query_row("SELECT summary FROM projects WHERE id=?1", [book], |r| {

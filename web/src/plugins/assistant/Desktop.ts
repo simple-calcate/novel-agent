@@ -227,6 +227,7 @@ export function useDesktop(studio: Studio, chat: Chat) {
           scope.prose && "可查正文",
           scope.materials && "可查素材",
           scope.followups && "关联跟进",
+          scope.plugins && "可编写插件",
           (scope.materials || scope.prose) && scope.notes && "含思路",
         ]
           .filter(Boolean)

@@ -6,11 +6,11 @@ Keel 把依赖检查、类型匹配和实现选择集中在装配阶段。运行
 
 ## 把框架带到另一个项目
 
-**在游戏里直接引用。** Keel 有自己的 Cargo 清单和版本，和砚舟共用仓库。能访问仓库时，在游戏的 `Cargo.toml` 中固定一笔已经验证的框架提交。Cargo 解析 `keel-runtime` 及其依赖，游戏无需编译砚舟。更新时主动更换 `rev`，再用 `cargo tree -p keel-runtime` 检查依赖，提交游戏项目自己的 `Cargo.lock`。
+**在游戏里直接引用。** Keel 有自己的 Cargo 清单和版本，和砚舟共用仓库。能访问仓库时，在游戏的 `Cargo.toml` 中指定含有所需功能的发布标签。Cargo 解析 `keel-runtime` 及其依赖，游戏无需编译砚舟。更新时主动更换 `tag`，再用 `cargo tree -p keel-runtime` 检查依赖，提交游戏项目自己的 `Cargo.lock`。
 
 ```toml
 [dependencies]
-keel-runtime = { git = "https://github.com/simple-calcate/novel-agent.git", rev = "5c62ed8ed968cc644fb2b0d9946578cedeb2425a" }
+keel-runtime = { git = "https://github.com/simple-calcate/novel-agent.git", tag = "v0.1.2-beta.3", features = ["plugins"] }
 ```
 
 **离线携带源码。** 可以直接复制 `framework/` 目录，也可以执行以下命令。打包使用 Node.js、Cargo 和 libarchive 的 tar 命令。Linux 下命令名为 `bsdtar`，macOS 和 Windows 下为 `tar`，需要支持 ZIP。
@@ -19,7 +19,7 @@ keel-runtime = { git = "https://github.com/simple-calcate/novel-agent.git", rev 
 npm run package:framework
 ```
 
-[打包脚本](../scripts/pack-framework.mjs)包含工作区内尚未提交的框架改动。Cargo 按锁文件选取依赖并验证包，脚本再解压生成的源码 ZIP，运行两种功能配置的测试，并用两个独立项目编译执行 [README](../framework/README.md) 里的 Rust 示例。最终输出在 `target/release/`，包含 `keel-runtime-<版本>.zip`、`.crate` 和对应的 SHA-256 文件。此命令仅生成本地文件。
+[打包脚本](../scripts/pack-framework.mjs)包含工作区内尚未提交的框架改动。Cargo 按锁文件选取依赖并验证包，脚本再解压生成的源码 ZIP，运行两种功能配置的测试，并用三个独立项目编译执行 [README](../framework/README.md) 里的 Rust 示例。最终输出在 `target/release/`，包含 `keel-runtime-<版本>.zip`、`.crate` 和对应的 SHA-256 文件。此命令仅生成本地文件。
 
 将 ZIP 解压后的目录放到游戏项目的 `vendor/keel`，应能看到 `vendor/keel/Cargo.toml`。在游戏的依赖段中加入下面一行即可使用。运行游戏无需砚舟、Node.js 或打包工具。
 
@@ -27,6 +27,8 @@ npm run package:framework
 [dependencies]
 keel-runtime = { path = "vendor/keel" }
 ```
+
+本版 Keel 0.2 可选用 [运行时 Rust 插件](../framework/README.md#运行时-rust-插件)。不需要动态规则时去掉上述 `features`。需要桌面原生编译时将 `plugins` 换为 `native-plugins`。框架没有模型或作品依赖。[砚舟的插件适配](architecture.md#小鹭的本书插件)展示了如何对接模型、授权和本机存储。
 
 ## 用在游戏里
 
@@ -53,7 +55,7 @@ cargo run --release --locked -p keel-runtime --no-default-features --example are
 
 ## 用在砚舟里
 
-[业务模块](../crates/engine/src/modules.rs)启用可选的 `rpc` 功能。预绑定的 Rust 调用、Tauri 和网页宿主共用处理函数。网页宿主从请求字节直接解码具体类型，把结果写入响应缓冲区。默认装配的 11 个模块和 35 个业务方法与基线兼容，导出的 Schema 逐字节相同，默认计划指纹一致。新增的模块管理属于宿主系统接口。
+[业务模块](../crates/engine/src/modules.rs)启用可选的 `rpc` 功能。预绑定的 Rust 调用、Tauri 和网页宿主共用处理函数。网页宿主从请求字节直接解码具体类型，把结果写入响应缓冲区。下面的性能对照来自早期接入版本，当时的 11 个模块和 35 个业务方法与基线兼容。Beta 3 新增了 7 个 `assistant.plugin*` 方法，接口清单和计划指纹已变更。新增的模块管理属于宿主系统接口。
 
 ```sh
 npm run bench:runtime

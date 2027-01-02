@@ -9,6 +9,7 @@ import {
   LoaderCircle,
   Pencil,
   Plus,
+  Puzzle,
   Trash2,
   X,
 } from "lucide-react";
@@ -258,6 +259,7 @@ type Props = {
   names: Map<string, string>;
   back: () => void;
   topics?: () => void;
+  plugins?: () => void;
   setup: () => void;
   discuss: (q: string) => void;
   add: () => void;
@@ -271,6 +273,7 @@ export function FollowPanel({
   names,
   back,
   topics,
+  plugins,
   setup,
   discuss,
   add,
@@ -352,6 +355,13 @@ export function FollowPanel({
           </button>
         )}
       </div>
+      {plugins && (
+        <button className="plugin-door" type="button" onClick={plugins}>
+          <Puzzle size={16} />
+          <strong>本书插件</strong>
+          <small>编写与管理</small>
+        </button>
+      )}
       {model.endpoint ? (
         <div className="review-controls">
           <button

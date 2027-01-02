@@ -34,6 +34,15 @@
 
 如果外部配置在冷启动时就有错误，修复后可点「重新检查」，也可明确选择「仅本次使用内置模块」。这会保留原文件，在同一个书房中继续写作。修复后点「重新加载扩展」结束临时模式。数据库错误无法使用这一入口绕过。
 
+## 小鹭的本书插件
+
+[Keel 插件模块](../framework/src/plugins.rs)提供受限 Rust 的解析、测试和执行。[砚舟宿主](../crates/engine/src/plugins.rs)负责作品、连接、权限、数量与持久化。[对话适配器](../web/src/plugins/assistant/plugins/session.ts)只向已授权的单个任务开放制作工具。更新要先读回当前版本，同一条模型回复中的并列调用不能互相授权。
+
+- `assistant.pluginTest` 通过 `Binder::task` 在事务内捕获基线，释放宿主锁后再编译运行。只测试时无票据。普通测试成功后暂存已验证对象，最多 4 个，凭据 5 分钟失效。停用、删除、切换组装计划和退出均会阻止旧候选覆盖新版本。
+- `assistant.pluginPublish` 只接受本次实例签发的一次性凭据，提交时在立即事务内再次核对作品、连接和修订号。删除时还会更新作品的删除标记，阻止其他窗口的旧新建请求重新创建已经删掉的工具。回退走相同的复测和提交步骤。
+- `assistant.pluginRun` 先核对当前修订、启用状态与调用方，再释放宿主锁运行。每个工作区最多预热 8 个版本，并发构建上限为 2。[迁移 8](../crates/engine/src/migration_8.sql)只持久化规则和元数据。进程重启后首次调用会重新验证，永不从数据库加载可执行文件。
+- [模型传输层](../crates/assistant/src/transport.rs)在普通和流式响应里都核对允许的工具名。模型只持有 `keel_<id>` 等工具参数，不能指定宿主的书号、连接、版本或停笔权限。模型可见的计算结果也受当前文稿授权约束。
+
 ## 替换界面
 
 [镜湖](../web/src/views/lake/manifest.ts)、[山水书房](../web/src/views/studio/manifest.ts)和[素笺](../web/src/views/folio/manifest.ts)是三个独立注册的前端。[镜湖书房](../web/src/views/lake/LakeView.tsx)负责封面、环绕入口、最近作品和导航，[镜湖稿纸](../web/src/views/lake/LakeWriter.tsx)负责写作工具与正文的布局。三者复用宿主的保存队列、编辑状态、助手和数据接口。可以在[实操录像](images/lake-demo.mp4)里看到写作中使用的入口如何变化。

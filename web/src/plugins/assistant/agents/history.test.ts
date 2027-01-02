@@ -1,6 +1,12 @@
 import { expect, it } from "vitest";
 import type { Message } from "../connection";
-import { fitHistory, handoff, historyQuestion, withQuote } from "./history";
+import {
+  fitHistory,
+  handoff,
+  historyQuestion,
+  withQuote,
+  messageBytes,
+} from "./history";
 
 it("引用旧文字时保留未发内容，不重复粘贴，也不悄悄截字", () => {
   const text = withQuote("接着写吗？", "顾青\n渡口", "原问")!;
@@ -47,7 +53,7 @@ it("只按实际 UTF-8 字节数删整对历史，无需裁剪时保留原数组
   const ascii = text("a".repeat(210000));
   expect(fitHistory(ascii, 4)).toBe(ascii);
   const capacity =
-    504 * 1024 - new TextEncoder().encode(JSON.stringify(text(""))).length;
+    messageBytes - new TextEncoder().encode(JSON.stringify(text(""))).length;
   const exact = text(
     "潮".repeat(Math.floor(capacity / 3)) + "a".repeat(capacity % 3),
   );

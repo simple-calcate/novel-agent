@@ -2242,13 +2242,16 @@ dependencies = [
 
 [[package]]
 name = "keel-runtime"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
+ "proc-macro2",
  "schemars 1.2.3",
  "semver",
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "syn 2.0.119",
+ "tempfile",
 ]
 
 [[package]]
@@ -5907,7 +5910,7 @@ dependencies = [
 
 [[package]]
 name = "yanzhou"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "flate2",
  "hex",
@@ -5935,7 +5938,7 @@ dependencies = [
 
 [[package]]
 name = "yanzhou-assistant"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "reqwest 0.12.28",
  "schemars 1.2.3",
@@ -5947,7 +5950,7 @@ dependencies = [
 
 [[package]]
 name = "yanzhou-engine"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "keel-runtime",
  "ropey",
@@ -5965,7 +5968,7 @@ dependencies = [
 
 [[package]]
 name = "yanzhou-web"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "axum",
  "futures-util",

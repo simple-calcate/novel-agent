@@ -5,6 +5,7 @@ import { type Model, chat, workerModel } from "../connection";
 import { fitReview } from "../follow/budget";
 import type { Context } from "../follow/review";
 import type { Access, Place } from "../context";
+import type { Installed, PluginPermission } from "../plugins/session";
 import { handoff, historyQuestion, historyLimit } from "./history";
 import { prepare, type BudgetStats } from "../topics/budget";
 import type { TopicBook, TopicBinding, Branch } from "../topics/book";
@@ -40,6 +41,7 @@ import {
 } from "./routing";
 
 export type Task = {
+  authoring?: PluginPermission;
   id: string;
   mode: Mode;
   question: string;
@@ -50,6 +52,7 @@ export type Task = {
   intent: string;
 };
 export type Handback = {
+  installed?: Installed;
   work: WorkView;
   answer?: string;
   drafts: Suggestion[];
@@ -57,6 +60,7 @@ export type Handback = {
   error?: string;
 };
 type Group = Task & {
+  installed?: Installed;
   history: TopicHistory;
   topic: TopicBinding;
   amendments: string[];
@@ -169,6 +173,7 @@ export class Coordinator {
     const jobs = g.jobs.map((j) => ({ ...j.state }));
     const team = g.jobs.length > 1;
     return {
+      installed: g.installed,
       work: {
         topic: g.topic,
         kind: team ? "team" : main?.kind === "talk" ? "talk" : "single",
@@ -769,6 +774,13 @@ export class Coordinator {
             : "";
         const result = await runTurn({
           studio: this.studio,
+          authoring:
+            !direct && !g.installed && g.jobs.length === 1 && g.authoring,
+          onInstalled: (plugin) => {
+            if (!valid()) return;
+            g.installed = plugin;
+            changed();
+          },
           profile: g.profile,
           model: direct
             ? { ...this.model, tools: false }

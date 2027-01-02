@@ -1,6 +1,6 @@
 {
   "name": "yanzhou-studio",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "type": "module",
   "scripts": {
@@ -15,7 +15,7 @@
     "test": "vitest run",
     "test:e2e": "npm run build && playwright test",
     "check": "node scripts/release.mjs check && node --test scripts/*.test.mjs && node scripts/generate.mjs --check && npm run build && npm test && cargo fmt --all --check && npm run check:framework && cargo test --locked --workspace && cargo clippy --locked --workspace --all-targets -- -D warnings",
-    "check:framework": "cargo test --locked -p keel-runtime --no-default-features --all-targets && cargo test --locked -p keel-runtime --all-features --all-targets",
+    "check:framework": "cargo test --locked -p keel-runtime --no-default-features --all-targets && cargo test --locked -p keel-runtime --no-default-features --features plugins --all-targets && cargo test --locked -p keel-runtime --all-features --all-targets",
     "format": "prettier --write web/src tests scripts vite.config.ts playwright.config.ts && cargo fmt --all",
     "contributors": "node scripts/contributors.mjs",
     "release:prepare": "node scripts/release.mjs prepare",

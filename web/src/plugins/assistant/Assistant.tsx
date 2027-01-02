@@ -19,6 +19,7 @@ import {
   Minus,
   Pin,
   PinOff,
+  Puzzle,
   RefreshCcw,
   Settings2,
   Square,
@@ -31,6 +32,12 @@ import { connection, useModel, type Model } from "./connection";
 import { FollowPanel } from "./follow/FollowPanel";
 import { useLedger } from "./follow/ledger";
 import { useReview } from "./follow/pause";
+import { PluginPanel, usePluginPause } from "./plugins/Panel";
+import {
+  pluginIntent,
+  pluginPermission,
+  supportsPlugins,
+} from "./plugins/session";
 import { respondToFollow, type FollowPage } from "./follow/commands";
 import { followIntent, timing } from "./follow/intent";
 import { displayAction, displayReply, type RhythmChange } from "./rhythm";
@@ -155,7 +162,19 @@ function Conversation({ studio, model }: Props & { model: Model }) {
     ledger,
     coordinator,
   );
-  const [panel, panelTo] = useState<FollowPage | "topics">();
+  const [panel, panelTo] = useState<FollowPage | "topics" | "plugins">();
+  const pluginPause = usePluginPause(
+    studio,
+    project?.doc.id,
+    project?.doc.active,
+  );
+  const lastPlugin = pluginPause.reports[0];
+  const pluginLabel = lastPlugin
+    ? lastPlugin.error
+      ? "本书插件未完成"
+      : lastPlugin.title + " · " + lastPlugin.value
+    : "";
+  const hasPlugins = !!project?.revision && supportsPlugins(studio);
   useEffect(() => {
     if (check.topic && check.topic !== desk.active)
       review.configure({ topic: "" });
@@ -270,7 +289,9 @@ function Conversation({ studio, model }: Props & { model: Model }) {
   const latest = turns.at(-1);
   const tailor = useTailor(studio, model, latest);
   const { live, manual, shelf } = tailor;
-  const input = useComposerInput(visible && !shelf && panel !== "topics");
+  const fullPanel = panel === "topics" || panel === "plugins";
+  const input = useComposerInput(visible && !shelf && !fullPanel);
+  const prefilled = useRef<string | undefined>(undefined);
   const readingChat = visible && !shelf && !panel;
   const {
     log,
@@ -278,7 +299,7 @@ function Conversation({ studio, model }: Props & { model: Model }) {
     latest: toLatest,
     away,
   } = useLogPosition(readingChat, turns);
-  const openPanel = (next?: FollowPage | "topics") => {
+  const openPanel = (next?: FollowPage | "topics" | "plugins") => {
     tailor.open(false);
     if (next) {
       dismiss(project?.doc.active ?? "");
@@ -319,6 +340,19 @@ function Conversation({ studio, model }: Props & { model: Model }) {
           );
     const explicit =
       !!editing || (!fromDesktop && !!manual && manual !== "writing");
+    const creating =
+      !explicit &&
+      !to &&
+      (selection === "auto" || selection === "single") &&
+      pluginIntent(value);
+    if (creating)
+      return {
+        route: { type: "new", mode: "single" } as const,
+        creating: true,
+        request: undefined,
+        follow: undefined,
+        display: undefined,
+      };
     const display =
       selection === "auto" && !explicit && !to
         ? displayAction(value, studio.get().prefs, turns.at(-1)?.display?.scope)
@@ -352,6 +386,7 @@ function Conversation({ studio, model }: Props & { model: Model }) {
         : undefined;
     return {
       route,
+      creating: false,
       request: follow ? undefined : request,
       follow: display ? undefined : follow,
       display,
@@ -362,6 +397,7 @@ function Conversation({ studio, model }: Props & { model: Model }) {
     request: cue,
     follow: tracking,
     display: adjusting,
+    creating,
   } = resolve(text, false, mode, target);
   const designing =
     cue || (mode === "auto" && !target && manual && manual !== "writing");
@@ -479,6 +515,19 @@ function Conversation({ studio, model }: Props & { model: Model }) {
       return;
     input.current?.focus({ preventScroll: true });
   }, [visible, assistantRequest, shelf, panel]);
+  // A full panel unmounts the textarea. Place the caret after a new prompt
+  // only once, after React has attached the replacement field and its value.
+  // Never move the selection on an ordinary edit or on reopening a draft.
+  useLayoutEffect(() => {
+    const field = input.current;
+    if (!field || prefilled.current === undefined) return;
+    const expected = prefilled.current;
+    prefilled.current = undefined;
+    if (visible && field.value === expected) {
+      field.focus({ preventScroll: true });
+      field.setSelectionRange(expected.length, expected.length);
+    }
+  }, [input, visible, panel, text]);
   useLayoutEffect(() => {
     if (readingChat && notice && !away) {
       reveal(notice);
@@ -551,6 +600,7 @@ function Conversation({ studio, model }: Props & { model: Model }) {
     if (!question || busy || question.length > 8000) return false;
     const {
       request: matched,
+      creating: build,
       display,
       route,
       follow,
@@ -626,6 +676,14 @@ function Conversation({ studio, model }: Props & { model: Model }) {
         .catch((e) => done(explain(e)));
     };
     if (!request && !attachment) {
+      if (build) {
+        if (!hasPlugins)
+          return localReply("请打开一本已保存的作品，再为这本书编写插件。");
+        if (!model.endpoint || !model.tools)
+          return localReply(
+            "请在助手设置里连接支持工具调用的模型，并开启「工具调用」。",
+          );
+      }
       if (display) {
         const previous = previousDisplay?.display?.change;
         const state = studio.get();
@@ -761,6 +819,10 @@ function Conversation({ studio, model }: Props & { model: Model }) {
           {
             id,
             mode: route.type === "new" ? route.mode : "single",
+            authoring:
+              hasPlugins &&
+              (build || !!scope.plugins) &&
+              pluginPermission(question),
             question,
             profile: live,
             place,
@@ -867,11 +929,13 @@ function Conversation({ studio, model }: Props & { model: Model }) {
   };
   const prompt = (message: string, label: string) => {
     changeMode("auto");
+    if (!input.current) prefilled.current = message;
     write(message);
     aim(label);
     input.current?.focus();
   };
   const actions = useTurnActions({
+    plugins: () => openPanel("plugins"),
     direct,
     handle,
     rememberAnswer,
@@ -903,6 +967,7 @@ function Conversation({ studio, model }: Props & { model: Model }) {
         visit={() => {
           if (turns.length || text) return;
           if (check.unread) openPanel("check");
+          else if (pluginLabel) openPanel("plugins");
           else if (!notice && dueNow) openPanel("items");
         }}
         note={
@@ -912,9 +977,8 @@ function Conversation({ studio, model }: Props & { model: Model }) {
               ? active.some((a) => a.phase === "asking")
                 ? "需要你决定"
                 : "有新回复"
-              : dueNow
-                ? "本章有 " + due + " 项约定"
-                : undefined
+              : pluginLabel ||
+                (dueNow ? "本章有 " + due + " 项约定" : undefined)
         }
         p={live}
         scene={scene}
@@ -1041,8 +1105,27 @@ function Conversation({ studio, model }: Props & { model: Model }) {
               persistent={model.remember !== false}
             />
           )}
-          {panel && panel !== "topics" && project && (
+          {panel === "plugins" && project && (
+            <PluginPanel
+              studio={studio}
+              book={project.doc.id}
+              model={model}
+              back={() => openPanel()}
+              setup={setup}
+              {...pluginPause}
+              compose={(q) => {
+                if (text.trim())
+                  return studio.toast(
+                    "输入框里还有内容，请先返回对话保留或发送。",
+                  );
+                openPanel();
+                prompt(q, "制作本书插件");
+              }}
+            />
+          )}
+          {panel && !fullPanel && project && (
             <FollowPanel
+              plugins={hasPlugins ? () => openPanel("plugins") : undefined}
               topics={model.endpoint ? () => openPanel("topics") : undefined}
               ledger={ledger}
               review={review}
@@ -1063,6 +1146,20 @@ function Conversation({ studio, model }: Props & { model: Model }) {
                 write((q) => (q.trim() ? q + "\n" + message : message));
               }}
             />
+          )}
+          {!shelf && !panel && !!pluginLabel && (
+            <button
+              className="follow-status"
+              type="button"
+              onClick={() => openPanel("plugins")}
+            >
+              <Puzzle size={14} />
+              {pluginLabel}
+              {pluginPause.reports.length > 1
+                ? " · 另 " + (pluginPause.reports.length - 1) + " 项"
+                : ""}
+              <ChevronDown size={13} />
+            </button>
           )}
           {!shelf && !panel && !!reviewLabel && (
             <button
@@ -1192,7 +1289,7 @@ function Conversation({ studio, model }: Props & { model: Model }) {
               />
             ))}
           </div>
-          {!shelf && panel !== "topics" && (
+          {!shelf && !fullPanel && (
             <>
               {designing ? (
                 <div className="design-cue">
@@ -1273,7 +1370,21 @@ function Conversation({ studio, model }: Props & { model: Model }) {
                   }}
                 />
                 <div>
-                  {adjusting ? (
+                  {creating ? (
+                    <button
+                      type="button"
+                      className="link follow-shortcut"
+                      onClick={() => changeMode("talk")}
+                      title="切换为只聊聊"
+                    >
+                      <Puzzle size={13} />
+                      本书插件 ·{" "}
+                      {pluginPermission(text) === "test"
+                        ? "仅测试"
+                        : "测试后启用"}
+                      <X size={12} />
+                    </button>
+                  ) : adjusting ? (
                     <button
                       type="button"
                       className="link follow-shortcut"

@@ -688,6 +688,81 @@ async function cleanupSmoke() {
   );
   console.log("Closing the bird alone and exiting with it attached passed.");
 }
+// Script only the model. The native window must run every tool through
+// Tauri, including compiling and testing the proposed rule on this host.
+function pluginAnswer(payload) {
+  const tools = payload.messages.filter((m) => m.role === "tool");
+  const result = JSON.parse(tools.at(-1)?.content ?? "{}");
+  const invoke = (name, args) => ({
+    role: "assistant",
+    content: null,
+    tool_calls: [
+      {
+        type: "function",
+        id: "native" + tools.length,
+        function: { name, arguments: JSON.stringify(args) },
+      },
+    ],
+  });
+  if (!tools.length)
+    return invoke("test_plugin", {
+      id: "lamp",
+      title: "灯火",
+      description: "统计灯字出现次数",
+      source: "text.matches('灯').count() as i64",
+      tests: [
+        { input: { text: "一盏灯，两盏灯" }, expect: 2 },
+        { input: {}, expect: 0 },
+      ],
+    });
+  if (result.tested) return invoke("load_plugin", { ticket: result.ticket });
+  if (result.loaded) return invoke(result.name, { text: "岸边的灯亮了。" });
+  return {
+    role: "assistant",
+    content: result.error ?? "灯火试算 " + result.value,
+  };
+}
+async function pluginSmoke(requests, original) {
+  const start = requests.length;
+  await click(".perch");
+  await bySelector(".ask textarea");
+  await fill(".ask textarea", "帮我写个插件，统计灯字，取名灯火");
+  await settled(".ask-send");
+  await click(".ask-send");
+  await until(
+    () =>
+      script(
+        'return document.querySelector(".plugin-receipt") && document.querySelector(".assistant-window").textContent.includes("灯火试算 1")',
+      ),
+    30000,
+  );
+  const calls = requests.slice(start);
+  assert.equal(calls.length, 4);
+  const allowed = (n) => calls[n].payload.tools.map((t) => t.function.name);
+  assert.ok(allowed(0).includes("test_plugin"));
+  assert.ok(!allowed(0).includes("load_plugin"));
+  assert.ok(allowed(1).includes("load_plugin"));
+  assert.ok(allowed(2).includes("keel_lamp"));
+  assert.equal(await text(), original);
+  await settled(".plugin-receipt");
+  await click(".plugin-receipt");
+  await settled(".plugin-actions button");
+  await click(".plugin-actions button");
+  await bySelector(".plugin-result");
+  const result = await script(
+    'return document.querySelector(".plugin-result").textContent',
+  );
+  assert.match(result, /结果 \d+/);
+  assert.equal(requests.length, start + 4);
+  assert.equal(await text(), original);
+  await snap("native-plugin");
+  await click('.assistant-window button[aria-label="收起小鹭"]');
+  console.log(
+    "Native plugin lifecycle, local preview and unchanged manuscript passed.",
+    result,
+  );
+}
+
 async function modelSmoke() {
   const requests = [];
   const png = await script(
@@ -698,6 +773,17 @@ async function modelSmoke() {
     for await (const chunk of req.setEncoding("utf8")) raw += chunk;
     const payload = JSON.parse(raw);
     requests.push({ payload, url: req.url, key: req.headers.authorization });
+    if (
+      payload.messages
+        ?.filter((m) => m.role === "user")
+        .at(-1)
+        ?.content?.includes("取名灯火")
+    ) {
+      res
+        .writeHead(200, { "content-type": "application/json" })
+        .end(JSON.stringify({ choices: [{ message: pluginAnswer(payload) }] }));
+      return;
+    }
     if (payload.messages?.[0]?.content?.includes("停笔检查子对话")) {
       const findings = [
         {
@@ -872,6 +958,8 @@ async function modelSmoke() {
     );
     await until(async () => (await text()) === original);
     console.log("Native multiline assistant thought and single undo passed.");
+    if (process.env.YANZHOU_TEST_FLOAT !== "1")
+      await pluginSmoke(requests, original);
     await click('button[aria-label="作品素材"]');
     await bySelector(".note-item");
     assert.ok(

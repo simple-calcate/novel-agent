@@ -474,11 +474,16 @@ fn schema_one_migrates_without_reseeding_or_renumbering() {
     let p = project(&mut e, true);
     assert_eq!(history(&mut e, &p)["total"], 1);
     assert_eq!(
+        e.call("assistant.plugins", json!({"id": p.doc.id}))
+            .unwrap(),
+        json!([])
+    );
+    assert_eq!(
         rusqlite::Connection::open(path)
             .unwrap()
             .query_row("PRAGMA user_version", [], |r| r.get::<_, i32>(0))
             .unwrap(),
-        7
+        8
     );
 }
 

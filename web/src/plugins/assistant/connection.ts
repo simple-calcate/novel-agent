@@ -181,10 +181,11 @@ export function useModel(studio: Studio) {
   const config = connection(studio);
   return useSyncExternalStore(config.subscribe, config.get);
 }
+export type ToolName = Tool | `keel_${string}`;
 export type ToolCall = {
   id: string;
   type: "function";
-  function: { name: Tool; arguments: string };
+  function: { name: ToolName; arguments: string };
 };
 export type Message = {
   role: "system" | "user" | "assistant" | "tool";
@@ -196,7 +197,7 @@ const headers = { "Content-Type": "application/json", "x-yanzhou": "1" };
 export async function chat(
   model: Model,
   messages: Message[],
-  tools: Tool[],
+  tools: ToolName[],
   signal: AbortSignal,
   progress?: (text: string) => void,
 ): Promise<Message> {
@@ -237,7 +238,7 @@ export type Measurement = { encoding: string; tools: number; parts: number[] };
 export function measure(
   model: Model,
   parts: string[],
-  tools: Tool[],
+  tools: ToolName[],
   signal: AbortSignal,
 ) {
   return dispatch<Measurement>(

@@ -4,8 +4,8 @@
 mod handler;
 
 use crate::{API_VERSION, Assembly, Binder, Error, Kind, Manifest, Resolved};
+pub use handler::{Deferred, Input, Native};
 use handler::{Endpoint, Handler, format_error};
-pub use handler::{Input, Native};
 use schemars::{JsonSchema, schema_for};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -96,6 +96,41 @@ impl<S: 'static, E: From<Error> + 'static, X: Extensions<E>> Binder<'_, Router<S
         I: DeserializeOwned + JsonSchema + 'static,
         O: Serialize + JsonSchema + 'static,
     {
+        self.register_handler(name, Handler(Box::new(handler), None))
+    }
+
+    /// Snapshot inputs under the host lock. The returned, owned calculation
+    /// may then run after unlocking. Native and synchronous callers still
+    /// receive exactly the same typed result.
+    pub fn task<I, O, J>(
+        &mut self,
+        name: &str,
+        prepare: impl Fn(&mut S, I) -> Result<J, E> + Send + Sync + 'static,
+    ) -> Result<(), E>
+    where
+        I: DeserializeOwned + JsonSchema + 'static,
+        O: Serialize + JsonSchema + 'static,
+        J: FnOnce() -> Result<O, E> + Send + 'static,
+    {
+        let sync = Arc::new(prepare);
+        let start = sync.clone();
+        self.register_handler(
+            name,
+            Handler(
+                Box::new(move |s, input| sync(s, input)?()),
+                Some(Box::new(move |s, input| {
+                    let job = start(s, input)?;
+                    Ok(Box::new(move |out| handler::append(out, job()?)))
+                })),
+            ),
+        )
+    }
+
+    fn register_handler<I, O>(&mut self, name: &str, entry: Handler<S, E, I, O>) -> Result<(), E>
+    where
+        I: DeserializeOwned + JsonSchema + 'static,
+        O: Serialize + JsonSchema + 'static,
+    {
         self.bind("api.register", name, |target, meta| {
             if name.starts_with("system.") || target.routes.contains_key(name) {
                 return Err(Error::new(
@@ -109,7 +144,6 @@ impl<S: 'static, E: From<Error> + 'static, X: Extensions<E>> Binder<'_, Router<S
                 params: target.schema::<I>(),
                 result: target.schema::<O>(),
             };
-            let entry = Handler(Box::new(handler) as Box<Native<S, E, I, O>>);
             target.routes.insert(name.into(), Box::new(entry));
             target.contracts.insert(name.into(), contract);
             Ok(())
@@ -219,6 +253,18 @@ impl<S: 'static, E: From<Error> + 'static, C> Api<S, E, C> {
 
     pub fn call(&self, state: &mut S, method: &str, input: Value) -> Result<Value, E> {
         self.endpoint(method)?.call(state, Input::Value(input))
+    }
+
+    /// Ordinary endpoints append immediately. Tasks return an owned job
+    /// which the host must run once, outside its critical section.
+    pub fn start(
+        &self,
+        state: &mut S,
+        method: &str,
+        input: Input<'_>,
+        out: &mut Vec<u8>,
+    ) -> Result<Option<Deferred<E>>, E> {
+        self.endpoint(method)?.start(state, input, out)
     }
 
     /// Append just the encoded result; the host supplies framing, if any.

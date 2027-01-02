@@ -47,7 +47,7 @@ export function historyQuestion(
 
 // The adapter enforces 512 KiB on the complete JSON request. Leave room
 // for the model name, envelope and all function schemas (tested in Rust).
-export const messageBytes = 504 * 1024;
+export const messageBytes = 496 * 1024;
 export const messageLimit = 512;
 export const historyLimit = (messageLimit - 2) / 2;
 const encoder = new TextEncoder();

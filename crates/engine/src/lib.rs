@@ -13,6 +13,7 @@ pub mod model;
 pub mod modules;
 pub mod notation;
 pub mod output;
+mod plugins;
 mod projection;
 mod publication;
 pub mod reducer;
@@ -211,10 +212,14 @@ impl Host {
             _ => {
                 let mut guard = lock()?;
                 let engine = guard.engine()?;
-                engine
+                let job = engine
                     .plan
                     .current()
-                    .encode(&mut engine.runtime, method, params, out)?;
+                    .start(&mut engine.runtime, method, params, out)?;
+                drop(guard);
+                if let Some(run) = job {
+                    run(out)?;
+                }
             }
         }
         Ok(())

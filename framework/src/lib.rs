@@ -30,6 +30,8 @@
 mod fixed;
 mod graph;
 mod live;
+#[cfg(feature = "plugins")]
+pub mod plugins;
 #[cfg(feature = "rpc")]
 pub mod rpc;
 mod schedule;

@@ -35,6 +35,7 @@ export type AssistantTool = {
   name: Tool;
   scope: string;
 };
+export type Backend = "portable" | "native";
 export type Backup = {
   schema: number;
   snapshot: Snapshot;
@@ -430,6 +431,87 @@ export type Payload =
       trashed: boolean;
       type: "recycled";
     };
+export type PluginAction =
+  | "enable"
+  | "disable"
+  | "onPause"
+  | "offPause"
+  | "connect"
+  | "disconnect"
+  | "remove";
+export type PluginCall = {
+  client?: string | null;
+  input: PluginInput;
+  pause: boolean;
+  target: PluginRef;
+};
+export type PluginCase = {
+  expect: number;
+  input: PluginInput;
+  marks?: Array<number>;
+};
+export type PluginChange = {
+  action: PluginAction;
+  client?: string | null;
+  target: PluginRef;
+};
+export type PluginInfo = {
+  client: string;
+  description: string;
+  enabled: boolean;
+  key: string;
+  pause: boolean;
+  previous: boolean;
+  revision: string;
+  tests: number;
+  title: string;
+};
+export type PluginInput = {
+  a?: number;
+  b?: number;
+  c?: number;
+  d?: number;
+  text?: string;
+};
+export type PluginOutput = {
+  marks: Array<number>;
+  value: number;
+};
+export type PluginPublish = {
+  client: string;
+  id: string;
+  ticket: string;
+};
+export type PluginReceipt = {
+  backend: Backend;
+  key: string;
+  tests: number;
+  ticket?: string | null;
+};
+export type PluginRef = {
+  id: string;
+  key: string;
+  revision: string;
+};
+export type PluginResult = {
+  backend: Backend;
+  output: PluginOutput;
+};
+export type PluginSpec = {
+  api: number;
+  description: string;
+  id: string;
+  source: string;
+  tests: Array<PluginCase>;
+  title: string;
+};
+export type PluginTest = {
+  base?: string | null;
+  client: string;
+  id: string;
+  spec: PluginSpec;
+  testOnly?: boolean | null;
+};
 export type Project = {
   doc: Document;
   epoch: number;
@@ -541,7 +623,10 @@ export type Tool =
   | "search_book"
   | "find_materials"
   | "propose_card"
-  | "propose_prose";
+  | "propose_prose"
+  | "test_plugin"
+  | "load_plugin"
+  | "read_plugin";
 export type TopicCheckpoint = {
   active?: string | null;
   client: string;
@@ -661,6 +746,13 @@ export interface Methods {
   "assistant.checkpoint": [TopicCheckpoint, TopicReceipt];
   "assistant.followups": [Id, FollowList];
   "assistant.lookup": [TopicSearch, Array<TopicHit>];
+  "assistant.pluginChange": [PluginChange, Array<PluginInfo>];
+  "assistant.pluginPublish": [PluginPublish, PluginInfo];
+  "assistant.pluginRevert": [PluginRef, PluginReceipt];
+  "assistant.pluginRun": [PluginCall, PluginResult];
+  "assistant.pluginSource": [PluginRef, PluginSpec];
+  "assistant.pluginTest": [PluginTest, PluginReceipt];
+  "assistant.plugins": [Id, Array<PluginInfo>];
   "assistant.recall": [TopicRead, TopicPage];
   "assistant.remember": [FollowCommit, FollowList];
   "assistant.search": [AssistantSearch, Array<Passage>];

@@ -8,7 +8,7 @@
 
 ## 开始写
 
-[下载砚舟 Beta 2](https://github.com/simple-calcate/novel-agent/releases/tag/v0.1.1-beta.2) · [所有版本](https://github.com/simple-calcate/novel-agent/releases)
+[下载砚舟 Beta 3](https://github.com/simple-calcate/novel-agent/releases/tag/v0.1.2-beta.3) · [所有版本](https://github.com/simple-calcate/novel-agent/releases)
 
 在发布页按设备选择下面的文件，可用同页的 `SHA256SUMS.txt` 核对下载。自行打包的文件和对应的 `.sha256` 在 `target/release/`。
 
@@ -18,7 +18,7 @@
 | [Android 14+ · ARM64](docs/android.md) | 将 `yanzhou-android.apk` 传到手机并安装，常用动作在「设置 → 触控」更换 | [手机上的停笔小结](docs/images/android-pause.png) |
 | [Linux x86_64](docs/linux.md) | 解压 `yanzhou-linux-x86_64.tar.gz` 后运行 `./yanzhou`。本项目内可直接运行 `./target/release/yanzhou` | [动笔和停笔实录](docs/images/rhythm.mp4) |
 
-当前源码的安卓包只包含 ARM64。已经发布的 Beta 2 另含 x86_64 原生库。
+**Beta 3 的安卓包仅支持 ARM64。** 只支持 x86_64 的设备请保留 [Beta 2](https://github.com/simple-calcate/novel-agent/releases/tag/v0.1.1-beta.2)，先导出作品再换机。
 
 Windows 预览版未做发行签名，安装向导会在缺少 WebView2 时引导联网安装。安卓使用本地预览签名。换设备时可通过「导出 → JSON 作品备份」和「导入文稿」另存原稿、思路与素材。两端不会自动同步。
 
@@ -87,6 +87,8 @@ Windows 预览版未做发行签名，安装向导会在缺少 WebView2 时引�
 
 按 **Alt + A**，说「分别梳理人物和时间线」。小鹭会把工作分给子对话。可以一边写一边补充「人物这边，信先别拆」，也能问「现在做到哪了」。从开始到采纳，稿纸始终留给你。
 
+**让小鹭自己做工具。** 在已保存的作品里，连接支持工具调用的模型，说「帮我写个插件，统计“仿佛”出现的次数，标记重复出现的行号」。小鹭编写 Rust 规则并测试，启用后同一轮就能调用。只想先看结果，就在要求里加上「只测试」。在[创作跟进 → 本书插件](docs/assistant.md#本书插件)里可以试用、回退或开启停笔时在本机运行。
+
 收起小鹭，再点头像或按 Alt + A，[接着上次的位置读](docs/assistant.md#收起后接着聊)。[看 25 秒收起和重开实录](docs/images/assistant-history.mp4)。主窗口和桌面小窗都能翻看本次完整问答。
 
 **说回一条旧线索。** [看 29 秒实录，铜铃和账本分开聊](docs/images/assistant-topic-return.mp4)。 先聊「沈霜在青桐渡失踪」，再问北城的税案，之后说「回到青桐渡，铜铃是谁留下的？」小鹭会从本书未结束的话题里找回对应的讨论。点头像旁的话题名可以切换、看原文、结束或删除话题。重启后，等你说「继续」才会接着做没完成的分工。
@@ -135,7 +137,7 @@ Linux 默认使用 `$XDG_DATA_HOME/studio.yanzhou.writer`，未设置时为 `~/.
 
 编辑过程中，WebView 或浏览器会在本机暂存待确认的操作，确认后清除。若出现保存冲突，请先导出当前章草稿和未同步操作。不要同时在多个窗口修改同一部作品。
 
-**升级前请先备份。** 桌面端请退出使用同一书房的所有窗口，复制整个书房目录留底。安卓请先[导出作品并核对](docs/android.md#从手机带到电脑)，保留原应用并覆盖安装。Beta 2 首次打开旧书房时会在事务中将数据库升级到版本 7，新增按作品保存的话题、问答、未完成分工和摘记索引。Beta 1 无法打开升级后的书房。
+**升级前请先备份。** 桌面端请退出使用同一书房的所有窗口，复制整个书房目录留底。安卓请先[导出作品并核对](docs/android.md#从手机带到电脑)，保留原应用并覆盖安装。Beta 3 首次打开旧书房时会在事务中将数据库升级到版本 8，新增按作品保存的本书插件。旧版无法打开升级后的书房。
 
 ## 从源码运行
 

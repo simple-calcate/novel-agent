@@ -1,0 +1,129 @@
+.plugin-panel h3,
+.plugin-panel h4 {
+  margin: 0;
+  font: 600 16px/1.6 var(--serif);
+  color: var(--ink);
+}
+.plugin-panel h3,
+.plugin-panel button,
+.book-plugin label,
+.plugin-line,
+.plugin-actions,
+.plugin-confirm {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.plugin-panel .plugin-line {
+  justify-content: space-between;
+  gap: 12px;
+}
+.plugin-panel button {
+  min-height: 29px;
+  flex: none;
+  border-radius: 7px;
+  padding: 3px 5px;
+}
+.plugin-panel h3 {
+  margin: 9px 0 4px;
+}
+.plugin-panel > p,
+.book-plugin > p {
+  color: var(--muted);
+  font-size: 12px;
+}
+.book-plugin {
+  border-top: 1px solid var(--line);
+  margin-top: 15px;
+  padding-top: 12px;
+}
+.book-plugin[data-off] h4,
+.book-plugin[data-off] h4 + button,
+.plugin-panel .plugin-hint {
+  color: var(--muted);
+}
+.plugin-panel .plugin-hint {
+  margin: 14px 0;
+}
+.book-plugin fieldset {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  margin: 8px 0;
+}
+.book-plugin label {
+  cursor: pointer;
+  min-height: 28px;
+  font-size: 12px;
+}
+.book-plugin label input {
+  accent-color: var(--green);
+}
+.plugin-actions {
+  flex-wrap: wrap;
+  gap: 2px 4px;
+  margin: 6px 0;
+}
+.plugin-actions button:first-child,
+.plugin-start button,
+.plugin-panel .plugin-metric,
+.plugin-panel .plugin-result {
+  background: var(--thread-wash);
+  color: var(--green);
+  padding: 5px 9px;
+  border-radius: 8px;
+}
+.plugin-receipt {
+  text-align: left;
+  padding: 6px 9px;
+  margin: 6px 0;
+  border-radius: 9px;
+  background: var(--thread-wash);
+  line-height: 1.6;
+}
+.plugin-receipt small,
+.plugin-result span {
+  display: block;
+  color: var(--muted);
+}
+.plugin-start {
+  margin-top: 18px;
+  border-left: 2px solid var(--edge);
+  padding: 6px 12px;
+}
+.plugin-code {
+  border-radius: 9px;
+  background: var(--soft2);
+  padding: 10px 12px;
+  font-size: 12px;
+  margin: 6px 0;
+  user-select: text;
+}
+.plugin-code pre {
+  font-size: 12px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+}
+.plugin-code ol {
+  margin: 8px 0 3px;
+  padding-left: 20px;
+}
+.plugin-confirm {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.plugin-confirm p {
+  width: 100%;
+}
+.plugin-panel .connection-error {
+  color: var(--rust);
+}
+.plugin-panel button[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+.assistant-window[data-touch] .plugin-panel :is(button, label) {
+  min-height: 42px;
+}
+.plugin-panel .plugin-start p {
+  margin: 5px 0 12px;
+}

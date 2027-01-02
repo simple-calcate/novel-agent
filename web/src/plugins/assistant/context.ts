@@ -6,6 +6,7 @@ export type Access = {
   materials: boolean;
   notes: boolean;
   followups?: boolean;
+  plugins?: boolean;
 };
 export const privateAccess: Access = {
   context: "none",
@@ -13,6 +14,7 @@ export const privateAccess: Access = {
   materials: false,
   notes: false,
   followups: false,
+  plugins: false,
 };
 type Position = {
   book: string;

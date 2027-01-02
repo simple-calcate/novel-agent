@@ -1,7 +1,7 @@
 {
   "$schema": "../../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "砚舟",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "identifier": "studio.yanzhou.writer",
   "build": {
     "beforeDevCommand": "npm run ui -- --port 1420 --strictPort",

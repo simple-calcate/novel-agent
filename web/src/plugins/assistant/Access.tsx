@@ -2,6 +2,7 @@ import { memo } from "react";
 import { type Props, useMetrics } from "../../host/studio";
 import { BookOpen, ChevronDown } from "lucide-react";
 import { cursor, selectionText, type Access as Scope } from "./tools";
+import { supportsPlugins } from "./plugins/session";
 
 export const Access = memo(function Access({
   studio,
@@ -29,6 +30,7 @@ export const Access = memo(function Access({
     scope.materials && "可查素材",
     scope.notes && "含思路",
     scope.followups && "关联跟进",
+    scope.plugins && "可编写插件",
   ].filter(Boolean);
   return (
     <details
@@ -90,6 +92,23 @@ export const Access = memo(function Access({
               />
               允许查目录、读章节和搜索正文
             </label>
+            {supportsPlugins(studio) && (
+              <>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={!!scope.plugins}
+                    onChange={() =>
+                      onChange({ ...scope, plugins: !scope.plugins })
+                    }
+                  />
+                  本次对话允许按需编写并启用本书插件
+                </label>
+                <small>
+                  允许查看和更新当前模型的插件。测试通过才会启用，停笔运行由你另行开启。
+                </small>
+              </>
+            )}
           </>
         )}
         <label>

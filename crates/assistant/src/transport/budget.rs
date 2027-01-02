@@ -1,6 +1,6 @@
 //! Tokenize locally on the blocking pool outside the manuscript mutex. Only
 //! the separate, explicit limits request can contact the configured service.
-use super::{Failure, LIMIT, Tool, cancellable, catalog, client, collect, schema, url, validate};
+use super::{Failure, LIMIT, Tool, cancellable, client, collect, schemas, url, validate};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::time::Duration;
@@ -44,11 +44,7 @@ fn measure_text(req: Measurement) -> Result<Tokens, Failure> {
     };
     let tokenizer = tiktoken::get_encoding(encoding);
     let count = |text: &str| tokenizer.map_or_else(|| text.len(), |enc| enc.count(text));
-    let schemas: Vec<_> = catalog()
-        .into_iter()
-        .filter(|tool| req.tools.contains(&tool.name))
-        .map(schema)
-        .collect();
+    let schemas = schemas(&req.tools)?;
     let tools = if schemas.is_empty() {
         0
     } else {

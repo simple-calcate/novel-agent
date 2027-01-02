@@ -1,4 +1,4 @@
-import type { Tool, TopicExchange } from "../../../host/protocol";
+import type { TopicExchange } from "../../../host/protocol";
 import {
   fitHistory,
   messageBytes as wireLimit,
@@ -9,6 +9,7 @@ import {
   measure,
   type Message,
   type Model,
+  type ToolName,
 } from "../connection";
 import { blankHistory, compact, recap, type TopicHistory } from "./memory";
 import { recentExcerpts, relatedExcerpts } from "./excerpts";
@@ -116,7 +117,7 @@ function include(current: Message[], prior: Message[], notes: string[]) {
 export async function prepare(
   model: Model,
   current: Message[],
-  tools: Tool[],
+  tools: ToolName[],
   signal: AbortSignal,
   history: TopicHistory = blankHistory(),
   meter = measure,

@@ -6,6 +6,7 @@
 .follow-buttons button,
 .follow-filter,
 .review-head,
+.plugin-door,
 .review-settings label,
 .review-timing,
 .follow-shortcut,
@@ -166,15 +167,21 @@
   background: var(--thread-wash);
   padding: 4px 10px;
 }
+.plugin-door {
+  margin-bottom: 6px;
+}
+.plugin-door,
 .review-head {
   width: 100%;
   padding: 6px 0;
 }
+.plugin-door strong,
 .review-head strong {
   color: var(--ink);
   font-size: 13px;
   font-weight: 550;
 }
+.plugin-door small,
 .review-head small {
   margin-left: auto;
   color: var(--green);

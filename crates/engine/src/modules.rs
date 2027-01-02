@@ -246,6 +246,7 @@ pub fn assistant(reg: &mut Registry) {
                 .depends("history", "^1")
                 .asks("api.register"),
             |b| {
+                crate::plugins::register(b)?;
                 b.query("assistant.tools", |_, _: Empty| {
                     Ok(yanzhou_assistant::catalog())
                 })?;
